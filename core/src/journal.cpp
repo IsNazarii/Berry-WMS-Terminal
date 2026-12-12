@@ -168,16 +168,28 @@ Cargo Journal::allocatedOf(const Uuid& receiptId, std::string_view cropCode) con
     return taken;
 }
 
-std::optional<Destination> Journal::destinationOf(const Uuid& receiptId, std::size_t weighingIndex) const noexcept {
-    const Allocation* allocation = allocationOf(receiptId, weighingIndex);
-    return allocation ? std::optional{allocation->destination()} : std::nullopt;
+Cargo Journal::allocatedOf(const Uuid& receiptId, std::size_t weighingIndex) const noexcept {
+    Cargo taken;
+    for (const auto& a : activeAllocations()) {
+        if (a.receiptId() == receiptId && a.weighingIndex() == weighingIndex) taken += a.cargo();
+    }
+    return taken;
 }
 
-const Allocation* Journal::allocationOf(const Uuid& receiptId, std::size_t weighingIndex) const noexcept {
+std::optional<Destination> Journal::destinationOf(const Uuid& receiptId, std::size_t weighingIndex) const noexcept {
+    std::optional<Destination> latest;
     for (const auto& a : activeAllocations()) {
-        if (a.receiptId() == receiptId && a.weighingIndex() == weighingIndex) return &a;
+        if (a.receiptId() == receiptId && a.weighingIndex() == weighingIndex) latest = a.destination();
     }
-    return nullptr;
+    return latest;
+}
+
+std::vector<const Allocation*> Journal::allocationsOf(const Uuid& receiptId, std::size_t weighingIndex) const {
+    std::vector<const Allocation*> found;
+    for (const auto& a : activeAllocations()) {
+        if (a.receiptId() == receiptId && a.weighingIndex() == weighingIndex) found.push_back(&a);
+    }
+    return found;
 }
 
 std::vector<const Receipt*> Journal::waitingForAllocation() const {
@@ -224,9 +236,9 @@ std::vector<std::string> Journal::validateCancel(const OpenReceipt& receipt, std
     const Weighing& weighing = receipt.weighings().at(index);
     if (weighing.cancelled) return {std::format("Зважування {} вже анульовано", index + 1)};
 
-    // The pallet's own allocation goes back with it.
+    // The pallet's own allocations go back with it, every part of it.
     int allocated = allocatedOf(receipt.id(), weighing.cropCode).boxes;
-    if (const Allocation* own = allocationOf(receipt.id(), index)) {
+    for (const Allocation* own : allocationsOf(receipt.id(), index)) {
         if (auto errors = validateReversal(AllocationReversal::of(*own)); !errors.empty()) return errors;
         allocated -= own->cargo().boxes;
     }
@@ -240,10 +252,11 @@ std::vector<std::string> Journal::validateCancel(const OpenReceipt& receipt, std
     return {};
 }
 
-std::optional<AllocationReversal> Journal::reversalOf(const Uuid& receiptId, std::size_t weighingIndex,
-                                                      std::optional<OperatorId> by) const {
-    const Allocation* allocation = allocationOf(receiptId, weighingIndex);
-    return allocation ? std::optional{AllocationReversal::of(*allocation, by)} : std::nullopt;
+std::vector<AllocationReversal> Journal::reversalsOf(const Uuid& receiptId, std::size_t weighingIndex,
+                                                     std::optional<OperatorId> by) const {
+    std::vector<AllocationReversal> reversals;
+    for (const Allocation* a : allocationsOf(receiptId, weighingIndex)) reversals.push_back(AllocationReversal::of(*a, by));
+    return reversals;
 }
 
 // Defined here and only used here, so the header does not need it.
@@ -251,11 +264,26 @@ template <WeighedReceipt R>
 std::vector<std::string> Journal::checkAllocation(const Allocation& allocation, const R& receipt) const {
     std::vector<std::string> errors = allocation.validate();
     if (const auto index = allocation.weighingIndex()) {
-        if (receipt.weighings().at(*index).cancelled) {
-            errors.push_back(std::format("Зважування {} анульовано", *index + 1));
-        }
-        if (allocationOf(allocation.receiptId(), *index) != nullptr) {
+        const Weighing& weighing = receipt.weighings().at(*index);
+        if (weighing.cancelled) errors.push_back(std::format("Зважування {} анульовано", *index + 1));
+
+        // A pallet goes whole or in measured parts. The parts must add up to
+        // the pallet exactly: the last one takes what is left to the gram, any
+        // other leaves some weight for the boxes still on it.
+        Cargo onPallet = weighing.cargo();
+        onPallet -= allocatedOf(allocation.receiptId(), *index);
+        const Cargo& part = allocation.cargo();
+        if (onPallet.boxes <= 0) {
             errors.push_back(std::format("Зважування {} вже розподілено", *index + 1));
+        } else if (part.boxes > onPallet.boxes) {
+            errors.push_back(std::format("На палеті {} лишилось лише {} ящ.", *index + 1, onPallet.boxes));
+        } else if (part.boxes == onPallet.boxes && part.weight != onPallet.weight) {
+            errors.push_back(std::format("Решта палети {} важить {}, а не {}", *index + 1,
+                                         formatWeight(onPallet.weight), formatWeight(part.weight)));
+        } else if (part.boxes < onPallet.boxes && part.weight >= onPallet.weight) {
+            errors.push_back(std::format("{} ящ. не можуть важити {}: на палеті {} лишилось {} разом з рештою ящиків",
+                                         part.boxes, formatWeight(part.weight), *index + 1,
+                                         formatWeight(onPallet.weight)));
         }
     }
 

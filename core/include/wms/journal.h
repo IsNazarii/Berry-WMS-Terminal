@@ -81,13 +81,15 @@ public:
     // but its pallets may already be in a truck.
     [[nodiscard]] Cargo unallocatedOf(const OpenReceipt& receipt, std::string_view cropCode) const noexcept;
 
-    // Where a whole weighing went; nullopt when it is still free. Boxes
-    // allocated by count are not tied to a weighing and do not show here.
+    // Where a weighing went: for a pallet split between places, where its
+    // latest part went (allocationsOf() lists them all); nullopt when it is
+    // still free. Boxes allocated by count are not tied to a weighing and do not show here.
     [[nodiscard]] std::optional<Destination> destinationOf(const Uuid& receiptId,
                                                            std::size_t weighingIndex) const noexcept;
-    // The allocation that took the whole weighing; nullptr while it is free.
-    // Pointer valid until the next add().
-    [[nodiscard]] const Allocation* allocationOf(const Uuid& receiptId, std::size_t weighingIndex) const noexcept;
+    // Allocations in force that took the weighing: the whole pallet, or its
+    // parts, oldest first; empty while it is free. Pointers valid until the next add().
+    [[nodiscard]] std::vector<const Allocation*> allocationsOf(const Uuid& receiptId,
+                                                               std::size_t weighingIndex) const;
     // Closed receipts with boxes that neither a truck nor the warehouse has
     // taken yet, oldest first: the allocation screen's to-do list. Pointers
     // are valid until the next add().
@@ -115,14 +117,15 @@ public:
                                                               const OpenReceipt& receipt) const;
 
     // Operator-facing: why a weighing of an open receipt cannot be cancelled.
-    // A pallet allocated as a whole is cancelled together with its allocation
-    // (see reversalOf), so its reversal must be possible; boxes allocated by
+    // A pallet is cancelled together with its allocations, whole or in parts
+    // (see reversalsOf), so each reversal must be possible; boxes allocated by
     // count must stay covered. Whether the truck still loads is WorkDay's.
     // Throws std::out_of_range for an index outside the receipt.
     [[nodiscard]] std::vector<std::string> validateCancel(const OpenReceipt& receipt, std::size_t index) const;
-    // What frees a whole pallet again; nullopt while it is not allocated.
-    [[nodiscard]] std::optional<AllocationReversal> reversalOf(const Uuid& receiptId, std::size_t weighingIndex,
-                                                               std::optional<OperatorId> by = std::nullopt) const;
+    // What frees a pallet again: one reversal per allocation of it, in the
+    // order of allocationsOf(); empty while it is not allocated.
+    [[nodiscard]] std::vector<AllocationReversal> reversalsOf(const Uuid& receiptId, std::size_t weighingIndex,
+                                                              std::optional<OperatorId> by = std::nullopt) const;
 
     // Preferred way to ship from the warehouse: the weight is split from the
     // stock, so shipping the last boxes takes exactly the remaining weight.
@@ -140,6 +143,8 @@ private:
     }
     // What allocations have already taken of the crop from the receipt.
     [[nodiscard]] Cargo allocatedOf(const Uuid& receiptId, std::string_view cropCode) const noexcept;
+    // What allocations have already taken off one weighing, whole or in parts.
+    [[nodiscard]] Cargo allocatedOf(const Uuid& receiptId, std::size_t weighingIndex) const noexcept;
     // The checks shared by closed and open receipts.
     template <WeighedReceipt R>
     [[nodiscard]] std::vector<std::string> checkAllocation(const Allocation& allocation, const R& receipt) const;

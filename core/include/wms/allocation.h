@@ -45,6 +45,13 @@ public:
     template <WeighedReceipt R>
     [[nodiscard]] static Allocation wholeWeighing(const R& receipt, std::size_t weighingIndex,
                                                   Destination destination, std::optional<OperatorId> by = std::nullopt);
+    // Part of a weighing: boxes taken off the pallet and weighed on their own,
+    // so `part` is measured, not split. Journal::validateAllocation() checks
+    // it against what is still left on the pallet.
+    // Throws std::out_of_range for an index outside the receipt.
+    template <WeighedReceipt R>
+    [[nodiscard]] static Allocation partOf(const R& receipt, std::size_t weighingIndex, Cargo part,
+                                           Destination destination, std::optional<OperatorId> by = std::nullopt);
     // `boxes` boxes of a crop from anywhere in the receipt; their weight is the
     // crop's net weight split proportionally by boxes.
     // Throws std::invalid_argument when the receipt has no such crop.
@@ -64,7 +71,7 @@ public:
     [[nodiscard]] const Destination& destination() const noexcept { return destination_; }
     [[nodiscard]] const std::string& cropCode() const noexcept { return cropCode_; }
     [[nodiscard]] const Cargo& cargo() const noexcept { return cargo_; }
-    // Set only when a whole weighing was allocated.
+    // Set when the berries came off one weighing: all of it or a part.
     [[nodiscard]] std::optional<std::size_t> weighingIndex() const noexcept { return weighingIndex_; }
     [[nodiscard]] std::optional<OperatorId> allocatedBy() const noexcept { return allocatedBy_; }
 
@@ -116,6 +123,14 @@ Allocation Allocation::wholeWeighing(const R& receipt, std::size_t weighingIndex
     const Weighing& weighing = receipt.weighings().at(weighingIndex);
     return Allocation{Uuid::generateV7(), Clock::now(), receipt.id(),       destination, weighing.cropCode,
                       weighing.cargo(),   weighingIndex, SyncStatus::Pending, by};
+}
+
+template <WeighedReceipt R>
+Allocation Allocation::partOf(const R& receipt, std::size_t weighingIndex, Cargo part, Destination destination,
+                              std::optional<OperatorId> by) {
+    const Weighing& weighing = receipt.weighings().at(weighingIndex);
+    return Allocation{Uuid::generateV7(), Clock::now(), receipt.id(), destination, weighing.cropCode,
+                      part,               weighingIndex, SyncStatus::Pending, by};
 }
 
 template <WeighedReceipt R>

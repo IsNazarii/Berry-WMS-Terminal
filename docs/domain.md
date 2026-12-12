@@ -86,6 +86,7 @@ classDiagram
         -optional~size_t~ weighingIndex_
         -optional~OperatorId~ allocatedBy_
         +wholeWeighing(receipt, i, dest, by)$
+        +partOf(receipt, i, part, dest, by)$
         +boxesOf(receipt, crop, n, dest, by)$
     }
     class AllocationReversal {
@@ -147,7 +148,7 @@ classDiagram
         +paymentFor(receiptId) Payment*
         +unallocatedOf(...) Cargo
         +destinationOf(receipt, i) Destination?
-        +allocationOf(receipt, i) Allocation*
+        +allocationsOf(receipt, i) Allocation*[]
         +waitingForAllocation() Receipt*[]
         +validateAllocation(...)
         +validateCancel(...)
@@ -479,13 +480,14 @@ using Destination = std::variant<TruckId, ToWarehouse>;
 ### 7.2 `Allocation`
 
 Факт: частина чека пішла у вантажівку або на склад. Поля: `receiptId`, `destination`, `cropCode`,
-`cargo`, `weighingIndex` (є лише для цілої палети), `allocatedBy` — хто вантажив.
+`cargo`, `weighingIndex` (є, коли ягода з однієї палети — цілої чи її частини), `allocatedBy` — хто вантажив.
 
 Два способи створення (шаблонні, приймають будь-який `WeighedReceipt`):
 
 | Фабрика | Що бере | Вага |
 |---|---|---|
 | `wholeWeighing(receipt, i, dest)` | зважування `i` цілком | нетто цього зважування |
+| `partOf(receipt, i, part, dest)` | частину палети `i` (ящики зняли й зважили окремо) | виміряна на вагах, `part.weight` |
 | `boxesOf(receipt, crop, n, dest)` | `n` ящиків культури з будь-яких палет чека | пропорційно: `вага × n ÷ ящики` |
 | `boxesOf(receipt, crop, n, dest, available)` | те саме, але від **залишку** | `available.weight × n ÷ available.boxes` |
 
@@ -572,8 +574,9 @@ Append-only сховище фактів. Для кожного типу — ок
 | `stockOf(crop)` | розподіли на склад − відвантаження; може бути від'ємним після офлайн-конфлікту |
 | `unallocatedOf(receiptId, crop)` | скільки культури з закритого чека ще не розподілено |
 | `unallocatedOf(openReceipt, crop)` | те саме для відкритого чека |
-| `allocationOf(receiptId, i)` | розподіл цілої палети `i` або `nullptr`; `destinationOf` — його місце |
-| `reversalOf(receiptId, i, by)` | сторно, що звільняє цілу палету; `nullopt`, якщо вона вільна |
+| `allocationsOf(receiptId, i)` | чинні розподіли палети `i` — ціла або її частини, від найстаршого; порожньо, якщо вільна |
+| `destinationOf(receiptId, i)` | куди пішла палета; розділена — куди пішла її остання частина |
+| `reversalsOf(receiptId, i, by)` | сторно кожного розподілу палети (усіх частин); порожньо, якщо вона вільна |
 | `allocations()`, `shipments()` | сирі записи для історії (`std::span`, у порядку додавання), сторновані розподіли теж |
 | `reversalFor(allocationId)` | сторно, що зняло розподіл, або `nullptr` |
 | `findReceipt(id)` | закритий чек з журналу або `nullptr` |
@@ -594,14 +597,17 @@ Append-only сховище фактів. Для кожного типу — ок
 
 | Метод | Правила |
 |---|---|
-| `validateAllocation(a)` | власний `a.validate()`; чек є в журналі; палета не анульована і ще не розподілена; ящиків не більше, ніж лишилось |
+| `validateAllocation(a)` | власний `a.validate()`; чек є в журналі; палета не анульована, на ній ще є ящики, частина не більша за те, що лишилось на палеті (див. нижче); ящиків культури не більше, ніж лишилось |
 | `validateAllocation(a, openReceipt)` | те саме для відкритого чека (кидає, якщо `a` від іншого чека) |
-| `validateCancel(openReceipt, i)` | не анульовано вже; палету, розподілену цілою, можна сторнувати (`validateReversal`); після анулювання ящиків культури лишиться не менше, ніж розподілено поштучно |
+| `validateCancel(openReceipt, i)` | не анульовано вже; кожен розподіл палети (ціла чи частини) можна сторнувати (`validateReversal`); після анулювання ящиків культури лишиться не менше, ніж розподілено поштучно |
 | `validateShipment(s)` | власний `s.validate()`; на складі достатньо ящиків |
 | `validateReversal(r)` | власний `r.validate()`; розподіл є в журналі й ще не сторнований; для складу — залишок ще тримає його ящики (інакше став би від'ємним) |
 
 Перевіряються **ящики**, а не вага: оператор рахує ящики, вага з них випливає, тож окрема
-перевірка ваги лише ловила б шум округлення.
+перевірка ваги лише ловила б шум округлення. Виняток — **частина палети** (`partOf`, рішення 12.12):
+її вагу виміряно на вагах, тому частини мусять скластися в палету рівно до грама. Остання частина
+(усі ящики, що лишились) важить рівно залишок палети; будь-яка інша — менше за залишок, щоб решті
+ящиків лишилась вага. Так перевантаження не змінює ні чек, ні суму ваги у вантажівках.
 
 ---
 
@@ -665,7 +671,7 @@ Append-only сховище фактів. Для кожного типу — ок
 | `openReceipt(supplier)` | повертає відкритий чек постачальника або створює новий — у постачальника не більше одного |
 | `addWeighing(id, w, at)` | якщо ціна `DayPrice` — підставляє `prices.priceAt(crop, at)`; ручну не чіпає; без денної ціни рядок лишається без ціни (для опту норм, роздрібний не закриється) |
 | `validateCancel(id, i, journal)` | `journal.validateCancel` + вантажівка, куди пішла палета, ще завантажується (поїхала — ягоду не повернеш) |
-| `cancelWeighing(id, i, journal, by)` | анулює рядок і повертає `optional<AllocationReversal>` — сторно її розподілу; викликач кладе його в журнал разом зі збереженням сесії (`[[nodiscard]]`, щоб не загубити) |
+| `cancelWeighing(id, i, journal, by)` | анулює рядок і повертає `vector<AllocationReversal>` — сторно кожного розподілу палети (усіх частин); викликач кладе їх у журнал разом зі збереженням сесії (`[[nodiscard]]`, щоб не загубити). `validateCancel` не пускає, якщо хоч одна частина у вантажівці, що вже не завантажується |
 | `nextDestination(id, crop, target, journal)` | куди піде наступна палета культури: туди, куди пішла остання *розподілена* палета цієї культури **в цьому чеку**; якщо її вантажівка вже не завантажується — в `target`; `nullopt`, якщо нікуди |
 | `autoAllocation(id, i, target, journal, by)` | розподіл щойно зваженої палети в `nextDestination`; `nullopt` — палета «підвішена»: нікуди, або у вантажівці не вистачає місця на всі її ящики (у іншу вантажівку не перекидається — це вирішує оператор на «Розподілі») |
 | `closeReceipt(id, settlement)` | повертає `Receipt` і прибирає чек зі списку; у журнал кладе викликач («Видати чек» — `HandedOver`) |
@@ -837,7 +843,7 @@ if (journal.validateAllocation(a, open).empty()) journal.add(a);
 journal.loadOf(truck.id());                               // уже містить палету
 
 // Анулювати рядок можна, поки вантажівка завантажується: cancelWeighing повертає сторно.
-if (auto reversal = day.cancelWeighing(big, 0, journal)) journal.add(*reversal);
+for (const auto& reversal : day.cancelWeighing(big, 0, journal)) journal.add(reversal);
 ```
 
 ### 14.3 Кінець сесії

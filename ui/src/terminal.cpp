@@ -990,16 +990,16 @@ QString Terminal::cancelWeighing(int index) {
     const auto i = static_cast<std::size_t>(index);
     if (const auto errors = workDay_->validateCancel(*activeReceiptId_, i, journal_); !errors.empty())
         return joined(errors);
-    const auto reversal = workDay_->cancelWeighing(*activeReceiptId_, i, journal_, currentOperatorId_);
+    const auto reversals = workDay_->cancelWeighing(*activeReceiptId_, i, journal_, currentOperatorId_);
     {
-        // The cancelled line and its freed allocation together, or neither after a crash.
+        // The cancelled line and its freed allocations together, or neither after a crash.
         sqlite::ScopedTransaction transaction{db_};
-        if (reversal) journalStore_.save(*reversal);
+        for (const auto& reversal : reversals) journalStore_.save(reversal);
         saveSession();
         transaction.commit();
     }
-    if (reversal) {
-        journal_.add(*reversal);
+    if (!reversals.empty()) {
+        for (const auto& reversal : reversals) journal_.add(reversal);
         emit journalChanged();
     }
     emit receiptsChanged();

@@ -410,14 +410,14 @@ TEST(Journal, PalletInTruckIsCancelledTogetherWithItsAllocation) {
     journal.add(a);
 
     EXPECT_TRUE(journal.validateCancel(open, 0).empty());
-    const auto reversal = journal.reversalOf(open.id(), 0);
-    ASSERT_TRUE(reversal.has_value());
-    EXPECT_EQ(reversal->allocationId(), a.id());
+    const auto reversals = journal.reversalsOf(open.id(), 0);
+    ASSERT_EQ(reversals.size(), 1U);
+    EXPECT_EQ(reversals[0].allocationId(), a.id());
 }
 
 TEST(Journal, FreePalletNeedsNoReversal) {
     const Journal journal;
-    EXPECT_EQ(journal.reversalOf(unloading().id(), 0), std::nullopt);
+    EXPECT_TRUE(journal.reversalsOf(unloading().id(), 0).empty());
 }
 
 TEST(Journal, PalletShippedOnFromTheWarehouseCannotBeCancelled) {
@@ -500,7 +500,7 @@ TEST(Journal, ReversedAllocationNoLongerCounts) {
     EXPECT_EQ(journal.stockOf("raspberry"), Cargo{});
     EXPECT_EQ(journal.unallocatedOf(receipt.id(), "raspberry"), (Cargo{.boxes = 15, .weight = kilograms(30)}));
     EXPECT_EQ(journal.destinationOf(receipt.id(), 0), std::nullopt);
-    EXPECT_EQ(journal.allocationOf(receipt.id(), 0), nullptr);
+    EXPECT_TRUE(journal.allocationsOf(receipt.id(), 0).empty());
     // The pallet is free again: it may go somewhere else.
     EXPECT_TRUE(journal.validateAllocation(Allocation::wholeWeighing(receipt, 0, kOtherTruck)).empty());
 }
@@ -520,9 +520,126 @@ TEST(Journal, FindsTheAllocationOfAWholePallet) {
     const OpenReceipt open = unloading();
     const Allocation a = Allocation::wholeWeighing(open, 1, kTruck);
     journal.add(a);
-    ASSERT_NE(journal.allocationOf(open.id(), 1), nullptr);
-    EXPECT_EQ(journal.allocationOf(open.id(), 1)->id(), a.id());
-    EXPECT_EQ(journal.allocationOf(open.id(), 0), nullptr);
+    ASSERT_EQ(journal.allocationsOf(open.id(), 1).size(), 1U);
+    EXPECT_EQ(journal.allocationsOf(open.id(), 1)[0]->id(), a.id());
+    EXPECT_TRUE(journal.allocationsOf(open.id(), 0).empty());
+}
+
+// Parts of a pallet: boxes taken off it on the scale go elsewhere, the rest
+// is what the pallet weighed minus the part, so no gram is lost or made up.
+
+TEST(Journal, PartOfPalletGoesIntoTruck) {
+    Journal journal;
+    const OpenReceipt open = unloading(); // pallet 1: 80 boxes, 160 kg
+    const Allocation part = Allocation::partOf(open, 0, {.boxes = 30, .weight = grams(61'400)}, kTruck);
+
+    EXPECT_TRUE(journal.validateAllocation(part, open).empty());
+    journal.add(part);
+    EXPECT_EQ(journal.loadOf(kTruck), (Cargo{.boxes = 30, .weight = grams(61'400)}));
+    EXPECT_EQ(journal.unallocatedOf(open, "raspberry"), (Cargo{.boxes = 70, .weight = grams(138'600)}));
+}
+
+TEST(Journal, RestOfPalletTakesExactlyWhatIsLeftOnIt) {
+    Journal journal;
+    const OpenReceipt open = unloading();
+    journal.add(Allocation::partOf(open, 0, {.boxes = 30, .weight = grams(61'400)}, kTruck));
+
+    const auto rest = [&](Weight w) { return Allocation::partOf(open, 0, {.boxes = 50, .weight = w}, kOtherTruck); };
+    EXPECT_TRUE(journal.validateAllocation(rest(grams(98'600)), open).empty());
+    EXPECT_TRUE(mentions(journal.validateAllocation(rest(grams(98'000)), open), "98.600 кг"));
+}
+
+TEST(Journal, PartCannotTakeMoreBoxesThanLeftOnThePallet) {
+    Journal journal;
+    const OpenReceipt open = unloading();
+    journal.add(Allocation::partOf(open, 0, {.boxes = 30, .weight = grams(61'400)}, kTruck));
+
+    const auto errors =
+        journal.validateAllocation(Allocation::partOf(open, 0, {.boxes = 51, .weight = kilograms(90)}, kOtherTruck), open);
+    EXPECT_TRUE(mentions(errors, "На палеті 1 лишилось лише 50 ящ."));
+    // A whole pallet is no longer there to take.
+    EXPECT_TRUE(mentions(journal.validateAllocation(Allocation::wholeWeighing(open, 0, kOtherTruck), open),
+                         "На палеті 1 лишилось лише 50 ящ."));
+}
+
+TEST(Journal, PartMustLeaveWeightForTheRestOfThePallet) {
+    // 30 of 80 boxes cannot weigh all 160 kg: the other 50 would weigh nothing.
+    const Journal journal;
+    const OpenReceipt open = unloading();
+    const auto errors =
+        journal.validateAllocation(Allocation::partOf(open, 0, {.boxes = 30, .weight = kilograms(160)}, kTruck), open);
+    EXPECT_TRUE(mentions(errors, "160.000 кг"));
+}
+
+TEST(Journal, PalletTakenByItsPartsIsAllocated) {
+    Journal journal;
+    const OpenReceipt open = unloading();
+    journal.add(Allocation::partOf(open, 0, {.boxes = 30, .weight = grams(61'400)}, kTruck));
+    journal.add(Allocation::partOf(open, 0, {.boxes = 50, .weight = grams(98'600)}, kOtherTruck));
+
+    const auto errors =
+        journal.validateAllocation(Allocation::partOf(open, 0, {.boxes = 1, .weight = grams(2'000)}, kTruck), open);
+    EXPECT_TRUE(mentions(errors, "Зважування 1 вже розподілено"));
+    EXPECT_EQ(journal.unallocatedOf(open, "raspberry"), (Cargo{.boxes = 20, .weight = kilograms(40)}));
+}
+
+TEST(Journal, PartOfCancelledPalletIsRejected) {
+    const Journal journal;
+    OpenReceipt open = unloading();
+    open.cancel(0);
+    const auto errors =
+        journal.validateAllocation(Allocation::partOf(open, 0, {.boxes = 10, .weight = kilograms(20)}, kTruck), open);
+    EXPECT_TRUE(mentions(errors, "Зважування 1 анульовано"));
+}
+
+TEST(Journal, ListsThePartsOfAPalletInForce) {
+    Journal journal;
+    const OpenReceipt open = unloading();
+    const Allocation first = Allocation::partOf(open, 0, {.boxes = 30, .weight = grams(61'400)}, kTruck);
+    const Allocation second = Allocation::partOf(open, 0, {.boxes = 50, .weight = grams(98'600)}, kOtherTruck);
+    journal.add(first);
+    journal.add(second);
+    ASSERT_EQ(journal.allocationsOf(open.id(), 0).size(), 2U);
+
+    journal.add(AllocationReversal::of(first));
+    const auto parts = journal.allocationsOf(open.id(), 0);
+    ASSERT_EQ(parts.size(), 1U);
+    EXPECT_EQ(parts[0]->id(), second.id());
+}
+
+TEST(Journal, SplitPalletIsWhereItsLatestPartWent) {
+    Journal journal;
+    const OpenReceipt open = unloading();
+    journal.add(Allocation::partOf(open, 0, {.boxes = 30, .weight = grams(61'400)}, kTruck));
+    journal.add(Allocation::partOf(open, 0, {.boxes = 50, .weight = grams(98'600)}, kOtherTruck));
+    EXPECT_EQ(journal.destinationOf(open.id(), 0), Destination{kOtherTruck});
+}
+
+TEST(Journal, CancelTakesBackEveryPartOfThePallet) {
+    Journal journal;
+    const OpenReceipt open = unloading();
+    const Allocation first = Allocation::partOf(open, 0, {.boxes = 30, .weight = grams(61'400)}, kTruck);
+    const Allocation second = Allocation::partOf(open, 0, {.boxes = 50, .weight = grams(98'600)}, ToWarehouse{});
+    journal.add(first);
+    journal.add(second);
+
+    EXPECT_TRUE(journal.validateCancel(open, 0).empty());
+    const auto reversals = journal.reversalsOf(open.id(), 0, 4);
+    ASSERT_EQ(reversals.size(), 2U);
+    EXPECT_EQ(reversals[0].allocationId(), first.id());
+    EXPECT_EQ(reversals[1].allocationId(), second.id());
+    EXPECT_EQ(reversals[1].reversedBy(), 4);
+}
+
+TEST(Journal, CancelNeedsEveryPartBack) {
+    // The part in the warehouse was shipped on: the pallet cannot be cancelled.
+    Journal journal;
+    const OpenReceipt open = unloading();
+    journal.add(Allocation::partOf(open, 0, {.boxes = 30, .weight = grams(61'400)}, kTruck));
+    journal.add(Allocation::partOf(open, 0, {.boxes = 50, .weight = grams(98'600)}, ToWarehouse{}));
+    journal.add(journal.shipmentOf("raspberry", 10, kOtherTruck));
+
+    EXPECT_TRUE(mentions(journal.validateCancel(open, 0), "На складі лише 40 ящ."));
 }
 
 TEST(Journal, ReversalIsCheckedAgainstTheJournal) {
@@ -624,7 +741,7 @@ TEST(Journal, PlacementSplitsTrucksAndWarehouseWithoutReversed) {
     journal.add(Allocation::wholeWeighing(receipt, 1, ToWarehouse{}));
     const Allocation takenBack = Allocation::wholeWeighing(receipt, 2, kOtherTruck);
     journal.add(takenBack);
-    journal.add(*journal.reversalOf(receipt.id(), 2));
+    journal.add(journal.reversalsOf(receipt.id(), 2).at(0));
 
     const Placement placement = journal.placementOf(receipt.id());
     EXPECT_EQ(placement.inTrucks.boxes, 10);
@@ -657,7 +774,7 @@ TEST(Journal, HelpersPassTheOperatorOn) {
     EXPECT_EQ(journal.boxesOf(open, "raspberry", 5, kTruck, 3).allocatedBy(), 3);
 
     journal.add(Allocation::wholeWeighing(receipt, 0, kTruck, 3));
-    const auto reversal = journal.reversalOf(receipt.id(), 0, 4);
-    ASSERT_TRUE(reversal.has_value());
-    EXPECT_EQ(reversal->reversedBy(), 4);
+    const auto reversals = journal.reversalsOf(receipt.id(), 0, 4);
+    ASSERT_EQ(reversals.size(), 1U);
+    EXPECT_EQ(reversals[0].reversedBy(), 4);
 }

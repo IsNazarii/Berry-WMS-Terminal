@@ -48,6 +48,23 @@ TEST(Allocation, WholeWeighingRejectsBadIndex) {
     EXPECT_THROW((void)Allocation::wholeWeighing(sampleReceipt(), 3, kTruck), std::out_of_range);
 }
 
+TEST(Allocation, PartOfWeighingKeepsThePalletNumber) {
+    // Boxes taken off a pallet on the scale: their weight is measured, not split.
+    const Receipt receipt = sampleReceipt();
+    const auto a = Allocation::partOf(receipt, 0, {.boxes = 30, .weight = grams(61'400)}, kOtherTruck);
+
+    EXPECT_EQ(a.receiptId(), receipt.id());
+    EXPECT_EQ(a.destination(), Destination{kOtherTruck});
+    EXPECT_EQ(a.cropCode(), "raspberry");
+    EXPECT_EQ(a.cargo(), (Cargo{.boxes = 30, .weight = grams(61'400)}));
+    EXPECT_EQ(a.weighingIndex(), 0U);
+}
+
+TEST(Allocation, PartOfWeighingRejectsBadIndex) {
+    EXPECT_THROW((void)Allocation::partOf(sampleReceipt(), 3, {.boxes = 1, .weight = grams(2'000)}, kTruck),
+                 std::out_of_range);
+}
+
 TEST(Allocation, BoxesOfCropGetProportionalWeight) {
     // Raspberry in the receipt: 113 boxes, 226 kg -> 2 kg per box.
     const auto a = Allocation::boxesOf(sampleReceipt(), "raspberry", 50, kTruck);

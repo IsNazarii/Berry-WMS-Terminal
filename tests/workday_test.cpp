@@ -227,7 +227,7 @@ TEST(WorkDay, CancelWeighingKeepsTheLine) {
     WorkDay day = dayWithRaspberryPrice();
     const Uuid id = day.openReceipt(42).id();
     day.addWeighing(id, raspberryPallet(), kMidnight + 13h);
-    EXPECT_EQ(day.cancelWeighing(id, 0, Journal{}), std::nullopt); // nothing to take back
+    EXPECT_TRUE(day.cancelWeighing(id, 0, Journal{}).empty()); // nothing to take back
     EXPECT_TRUE(day.findReceipt(id)->weighings()[0].cancelled);
 }
 
@@ -240,10 +240,30 @@ TEST(WorkDay, CancelledPalletInTruckComesBackWithAReversal) {
     const Allocation a = Allocation::wholeWeighing(*day.findReceipt(id), 0, truck.id());
     journal.add(a);
 
-    const auto reversal = day.cancelWeighing(id, 0, journal);
-    ASSERT_TRUE(reversal.has_value());
-    EXPECT_EQ(reversal->allocationId(), a.id());
+    const auto reversals = day.cancelWeighing(id, 0, journal);
+    ASSERT_EQ(reversals.size(), 1U);
+    EXPECT_EQ(reversals[0].allocationId(), a.id());
     EXPECT_TRUE(day.findReceipt(id)->weighings()[0].cancelled);
+}
+
+TEST(WorkDay, PalletWithAPartInADepartedTruckCannotBeCancelled) {
+    // Split between two trucks: the part that left cannot come back.
+    WorkDay day = dayWithRaspberryPrice();
+    const TruckId gone = day.addTruck("BI1234AA", kBigTruck).id();
+    const TruckId loading = day.addTruck("BI5678BB", kBigTruck).id();
+    const Uuid id = day.openReceipt(42).id();
+    day.addWeighing(id, raspberryPallet(), kMidnight + 13h); // 80 boxes
+    Journal journal;
+    const OpenReceipt& open = *day.findReceipt(id);
+    const Cargo pallet = open.weighings()[0].cargo();
+    const Cargo part{.boxes = 30, .weight = kilograms(60)};
+    journal.add(Allocation::partOf(open, 0, part, loading));
+    journal.add(Allocation::partOf(open, 0, {.boxes = pallet.boxes - part.boxes, .weight = pallet.weight - part.weight}, gone));
+    day.departTruck(gone);
+
+    const auto errors = day.validateCancel(id, 0, journal);
+    ASSERT_EQ(errors.size(), 1U);
+    EXPECT_NE(errors[0].find("BI1234AA"), std::string::npos);
 }
 
 TEST(WorkDay, PalletInADepartedTruckCannotBeCancelled) {
@@ -614,9 +634,9 @@ TEST(WorkDay, CancelledPalletNoLongerLeadsTheCrop) {
     // goes to the target again, not after the mistake.
     Unloading u;
     (void)u.weigh(raspberryPallet(), u.first);
-    const auto reversal = u.day.cancelWeighing(u.receipt, 0, u.journal);
-    ASSERT_TRUE(reversal.has_value());
-    u.journal.add(*reversal);
+    const auto reversals = u.day.cancelWeighing(u.receipt, 0, u.journal);
+    ASSERT_EQ(reversals.size(), 1U);
+    u.journal.add(reversals[0]);
     EXPECT_EQ(u.journal.loadOf(u.first), Cargo{});
     EXPECT_EQ(u.day.nextDestination(u.receipt, "raspberry", u.second, u.journal), Destination{u.second});
 }
@@ -648,7 +668,7 @@ TEST(WorkDay, AutoAllocationAndCancelRememberTheOperator) {
     EXPECT_EQ(allocation->allocatedBy(), kPetro);
     journal.add(*allocation);
 
-    const auto reversal = day.cancelWeighing(id, index, journal, kOksana);
-    ASSERT_TRUE(reversal.has_value());
-    EXPECT_EQ(reversal->reversedBy(), kOksana);
+    const auto reversals = day.cancelWeighing(id, index, journal, kOksana);
+    ASSERT_EQ(reversals.size(), 1U);
+    EXPECT_EQ(reversals[0].reversedBy(), kOksana);
 }

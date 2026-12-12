@@ -122,12 +122,12 @@ public:
     // left with it cannot be taken back.
     [[nodiscard]] std::vector<std::string> validateCancel(const Uuid& receiptId, std::size_t index,
                                                           const Journal& journal) const;
-    // Returns the reversal of the pallet's allocation, if it had one: the
-    // caller puts it into the journal together with saving the session.
-    // Throws std::logic_error when validateCancel() is not empty.
-    [[nodiscard]] std::optional<AllocationReversal> cancelWeighing(const Uuid& receiptId, std::size_t index,
-                                                                   const Journal& journal,
-                                                                   std::optional<OperatorId> by = std::nullopt);
+    // Returns the reversals of the pallet's allocations, one per part, empty
+    // when it had none: the caller puts them into the journal together with
+    // saving the session. Throws std::logic_error when validateCancel() is not empty.
+    [[nodiscard]] std::vector<AllocationReversal> cancelWeighing(const Uuid& receiptId, std::size_t index,
+                                                                 const Journal& journal,
+                                                                 std::optional<OperatorId> by = std::nullopt);
 
     // Auto-allocation from the receiving screen. A pallet goes where the last
     // allocated pallet of its crop in this receipt went, so one supplier's

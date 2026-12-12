@@ -100,19 +100,20 @@ std::vector<std::string> WorkDay::validateCancel(const Uuid& receiptId, std::siz
                                                  const Journal& journal) const {
     const OpenReceipt& open = receipt(receiptId);
     std::vector<std::string> errors = journal.validateCancel(open, index);
-    const auto destination = journal.destinationOf(receiptId, index);
-    if (errors.empty() && destination && !accepts(*destination)) {
-        const Truck* gone = findTruck(std::get<TruckId>(*destination));
+    if (!errors.empty()) return errors;
+    for (const Allocation* part : journal.allocationsOf(receiptId, index)) {
+        if (accepts(part->destination())) continue;
+        const Truck* gone = findTruck(std::get<TruckId>(part->destination()));
         errors.push_back(std::format("Палета вже у вантажівці {}, яка не завантажується", gone ? gone->plate() : "?"));
     }
     return errors;
 }
 
-std::optional<AllocationReversal> WorkDay::cancelWeighing(const Uuid& receiptId, std::size_t index,
-                                                          const Journal& journal, std::optional<OperatorId> by) {
+std::vector<AllocationReversal> WorkDay::cancelWeighing(const Uuid& receiptId, std::size_t index,
+                                                        const Journal& journal, std::optional<OperatorId> by) {
     if (!validateCancel(receiptId, index, journal).empty()) throw std::logic_error("Weighing cannot be cancelled");
     receipt(receiptId)->cancel(index);
-    return journal.reversalOf(receiptId, index, by);
+    return journal.reversalsOf(receiptId, index, by);
 }
 
 std::optional<Destination> WorkDay::nextDestination(const Uuid& receiptId, std::string_view cropCode,
@@ -135,7 +136,7 @@ std::optional<Allocation> WorkDay::autoAllocation(const Uuid& receiptId, std::si
                                                   std::optional<OperatorId> by) const {
     const OpenReceipt& open = receipt(receiptId);
     const Weighing& pallet = open.weighings().at(index);
-    if (pallet.cancelled || journal.allocationOf(receiptId, index) != nullptr) return std::nullopt;
+    if (pallet.cancelled || !journal.allocationsOf(receiptId, index).empty()) return std::nullopt;
 
     const auto destination = nextDestination(receiptId, pallet.cropCode, target, journal);
     if (!destination) return std::nullopt;

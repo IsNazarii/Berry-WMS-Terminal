@@ -148,7 +148,7 @@ TEST(SqliteJournalStore, ReversalTakesTheAllocationBackAfterLoading) {
     const Journal journal = store.load();
     EXPECT_EQ(journal.size(), 3U);
     EXPECT_EQ(journal.loadOf(kTruck), Cargo{});
-    EXPECT_EQ(journal.allocationOf(receipt.id(), 0), nullptr);
+    EXPECT_TRUE(journal.allocationsOf(receipt.id(), 0).empty());
 }
 
 TEST(SqliteJournalStore, LoadingRecordsKeepTheirOperator) {

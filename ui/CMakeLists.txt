@@ -8,6 +8,7 @@ qt_add_qml_module(wms_ui
         src/terminal.h
         src/terminal.cpp
         src/terminal_history.cpp
+        src/terminal_reload.cpp
         src/supplier_list_model.h
         src/supplier_list_model.cpp
         src/scale_monitor.h
@@ -28,6 +29,7 @@ qt_add_qml_module(wms_ui
         qml/screens/NoSessionNotice.qml
         qml/screens/EmptyState.qml
         qml/screens/AllocationScreen.qml
+        qml/screens/ReloadDialog.qml
         qml/screens/WarehouseScreen.qml
         qml/screens/CashScreen.qml
         qml/screens/HistoryScreen.qml

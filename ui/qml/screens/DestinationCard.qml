@@ -8,17 +8,32 @@ ItemDelegate {
     id: card
 
     property var place: ({})
+    // The allocation screen opens a truck to reload what is in it; the warehouse has its own screen.
+    property bool canOpen: false
+    signal openRequested()
 
     width: ListView.view ? ListView.view.width : implicitWidth
 
     contentItem: ColumnLayout {
         spacing: Theme.spacingXs
 
-        Label {
-            text: card.place.title ?? ""
-            font.weight: Font.DemiBold
-            elide: Text.ElideRight
+        RowLayout {
+            spacing: Theme.spacingS
             Layout.fillWidth: true
+
+            Label {
+                text: card.place.title ?? ""
+                font.weight: Font.DemiBold
+                elide: Text.ElideRight
+                Layout.fillWidth: true
+            }
+            Button {
+                visible: card.canOpen && !card.place.warehouse
+                text: qsTr("Вміст")
+                flat: true
+                padding: Theme.spacingXs
+                onClicked: card.openRequested()
+            }
         }
         // The warehouse has no limit, so it lists what it holds instead.
         CaptionLabel {

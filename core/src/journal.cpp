@@ -202,6 +202,22 @@ std::vector<const Allocation*> Journal::allocationsOf(const Uuid& receiptId, std
     return found;
 }
 
+Cargo Journal::leftOnPallet(const Receipt& receipt, std::size_t weighingIndex) const {
+    const Weighing& weighing = receipt.weighings().at(weighingIndex);
+    if (weighing.cancelled) return {};
+    Cargo left = weighing.cargo();
+    left -= allocatedOf(receipt.id(), weighingIndex);
+    return left;
+}
+
+Cargo Journal::leftOnPallet(const OpenReceipt& receipt, std::size_t weighingIndex) const {
+    const Weighing& weighing = receipt.weighings().at(weighingIndex);
+    if (weighing.cancelled) return {};
+    Cargo left = weighing.cargo();
+    left -= allocatedOf(receipt.id(), weighingIndex);
+    return left;
+}
+
 std::vector<const Receipt*> Journal::waitingForAllocation() const {
     std::vector<const Receipt*> waiting;
     for (const auto& r : receipts_) {

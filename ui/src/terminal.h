@@ -123,13 +123,20 @@ class Terminal : public QObject {
     // so loading a truck never changes where the next weighing goes.
     Q_PROPERTY(QString allocationReceiptId READ allocationReceiptId NOTIFY allocationChanged)
     Q_PROPERTY(QString allocationSupplierName READ allocationSupplierName NOTIFY allocationChanged)
-    // [{index, crop, boxes, net, cancelled, placedIn}], net in kg as a bare number; placedIn is empty while the pallet is free.
+    // [{index, crop, boxes, net, cancelled, placedIn, leftBoxes, split}], net in kg as a bare number;
+    // placedIn ("у BI1111AA, склад") is empty while the pallet is free; split: part placed, part still on it.
     Q_PROPERTY(QVariantList allocationLines READ allocationLines NOTIFY allocationChanged)
     // [{cropCode, name, leftBoxes, leftKg}] of the selected receipt, only crops with boxes left.
     Q_PROPERTY(QVariantList allocationCrops READ allocationCrops NOTIFY allocationChanged)
     // [{destinationId, title, detail, loadBoxes, loadKg, limitBoxes, fillPercent, overloaded,
     //   warehouse}]: trucks of the session still loading, then the warehouse (destinationId "warehouse").
     Q_PROPERTY(QVariantList destinations READ destinationList NOTIFY allocationChanged)
+    // Reloading (рішення 12.12): the loading truck whose contents the allocation screen shows
+    // instead of a receipt; empty when none, or when it no longer loads.
+    Q_PROPERTY(QString reloadTruckId READ reloadTruckId NOTIFY allocationChanged)
+    // [{recordId, time, from, crop, pallet, boxes, kg, by, fromWarehouse, tare}] in force in that truck,
+    // oldest first; tare: the pallet's box tare (the terminal's default for boxes from the warehouse).
+    Q_PROPERTY(QVariantList reloadRecords READ reloadRecords NOTIFY allocationChanged)
 
     // Warehouse. [{cropCode, name, boxes, kg, empty, negative}] for every crop (kg a bare number), across all
     // sessions; negative after an offline conflict, shown so the logistician can sort it out.
@@ -204,6 +211,8 @@ public:
     [[nodiscard]] QString allocationSupplierName() const;
     [[nodiscard]] QVariantList allocationLines() const;
     [[nodiscard]] QVariantList allocationCrops() const;
+    [[nodiscard]] QString reloadTruckId() const;
+    [[nodiscard]] QVariantList reloadRecords() const;
     [[nodiscard]] QVariantList destinationList() const;
     [[nodiscard]] QVariantList stockList() const;
     [[nodiscard]] QVariantList debtorList() const;
@@ -301,6 +310,20 @@ public:
     Q_INVOKABLE void selectAllocationReceipt(const QString& receiptId);
     Q_INVOKABLE QString allocateWeighing(int index, const QString& destinationId);
     Q_INVOKABLE QString allocateBoxes(const QString& cropCode, const QString& boxes, const QString& destinationId);
+
+    // Reloading a record of reloadRecords. Choosing a receipt closes the truck; an empty id too.
+    Q_INVOKABLE void showTruckContents(const QString& truckId);
+    // Each returns an operator-facing error, empty on success; `reason` is optional.
+    Q_INVOKABLE QString moveRecord(const QString& recordId, const QString& destinationId, const QString& reason);
+    Q_INVOKABLE QString takeOffRecord(const QString& recordId, const QString& reason);
+    // Some boxes weighed on their own: the stable scale reading minus their tare.
+    // An empty destinationId takes the part off (it hangs, or goes back to the warehouse).
+    Q_INVOKABLE QString splitRecord(const QString& recordId, const QString& boxes, const QString& tarePerBox,
+                                    const QString& destinationId, const QString& reason);
+    // What splitRecord would make with the scale as it reads now: {ok, text}, the text either
+    // "нетто частини … · лишиться …" or why not (the place is checked only on splitRecord).
+    [[nodiscard]] Q_INVOKABLE QVariantMap splitPreview(const QString& recordId, const QString& boxes,
+                                                       const QString& tarePerBox) const;
 
     // Boxes of a crop from the warehouse into a truck of the session; the weight
     // is split from the stock. Returns an operator-facing error, empty on success.
@@ -405,6 +428,13 @@ private:
     void record(const Record& r);
     // After every change of the open session.
     void saveSession();
+    // A reload's records: the reversal and what replaces it, stored in one
+    // transaction, then added to the journal.
+    void recordReload(const AllocationReversal& takenOff,
+                      const std::vector<std::variant<Allocation, StockShipment>>& loaded);
+    // The part splitRecord would weigh, or why there is none (bad input, unstable scale).
+    [[nodiscard]] std::variant<WorkDay::PartOnScale, QString> partOnScale(const QString& boxes,
+                                                                         const QString& tarePerBox) const;
     // A new database gets yesterday's session and some history, so every
     // screen has something to show in the alpha.
     void seedDemoData();
@@ -447,6 +477,7 @@ private:
     // An id, not a pointer: the open receipts live in a vector that reallocates.
     std::optional<Uuid> activeReceiptId_;
     std::optional<Uuid> allocationReceiptId_;
+    std::optional<TruckId> reloadTruckId_;
     std::optional<SupplierId> cashSupplierId_;
     std::optional<OperatorId> currentOperatorId_;
     QString receivingTargetId_;

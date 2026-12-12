@@ -19,18 +19,6 @@ namespace {
 constexpr auto kAllTrucks = "all";
 constexpr auto kWarehouse = "warehouse";
 
-QDateTime localDateTimeOf(TimePoint at) {
-    const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(at.time_since_epoch()).count();
-    return QDateTime::fromMSecsSinceEpoch(ms);
-}
-
-// Within the day only the time; a row from outside it (yesterday's pallet in a
-// carried-over truck) gets its date too, so it does not pass for today's.
-QString historyTime(TimePoint at, const WorkDay& day) {
-    const bool inDay = at >= day.openedAt() && (!day.closedAt() || at <= *day.closedAt());
-    return localDateTimeOf(at).toString(inDay ? "HH:mm" : "dd.MM HH:mm");
-}
-
 QString dayTitle(std::chrono::year_month_day date) {
     return QString::fromStdString(std::format("Сесія {:%d.%m.%Y}", date));
 }
@@ -152,11 +140,13 @@ QVariantList Terminal::historyRows() const {
         const auto* truckId = std::get_if<TruckId>(&e.to);
         QString reversedNote;
         if (e.reversedAt) {
-            reversedNote = tr("знято %1").arg(historyTime(*e.reversedAt, *day));
+            reversedNote = tr("знято %1").arg(timeInDay(*e.reversedAt, *day));
             if (e.reversedBy) reversedNote += " · " + operatorNameOf(*e.reversedBy);
+            // The operator's own words, quoted so they do not read as the terminal's.
+            if (!e.reversalReason.empty()) reversedNote += " · «" + QString::fromStdString(e.reversalReason) + "»";
         }
         rows.append(QVariantMap{
-            {"time", historyTime(e.at, *day)},
+            {"time", timeInDay(e.at, *day)},
             {"place", truckId ? historyPlateOf(*truckId) : tr("склад")},
             {"from", e.fromWarehouse() ? tr("зі складу")
                      : e.supplierId    ? supplierNameOf(*e.supplierId)

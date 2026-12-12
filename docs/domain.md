@@ -152,6 +152,7 @@ classDiagram
         +unallocatedOf(...) Cargo
         +destinationOf(receipt, i) Destination?
         +allocationsOf(receipt, i) Allocation*[]
+        +leftOnPallet(receipt, i) Cargo
         +waitingForAllocation() Receipt*[]
         +validateAllocation(...)
         +validateCancel(...)
@@ -587,6 +588,7 @@ Append-only сховище фактів. Для кожного типу — ок
 | `unallocatedOf(receiptId, crop)` | скільки культури з закритого чека ще не розподілено |
 | `unallocatedOf(openReceipt, crop)` | те саме для відкритого чека |
 | `allocationsOf(receiptId, i)` | чинні розподіли палети `i` — ціла або її частини, від найстаршого; порожньо, якщо вільна |
+| `leftOnPallet(receipt, i)` | що з палети `i` ще не розподілено: уся, поки вільна; решта розділеної; нічого в анульованої (для `Receipt` і `OpenReceipt`). «Решту N ящ. →» на «Розподілі» — `Allocation::partOf` рівно на це |
 | `destinationOf(receiptId, i)` | куди пішла палета; розділена — куди пішла її остання частина |
 | `reversalsOf(receiptId, i, by)` | сторно кожного розподілу палети (усіх частин); порожньо, якщо вона вільна |
 | `allocations()`, `shipments()` | сирі записи для історії (`std::span`, у порядку додавання), сторновані розподіли теж |

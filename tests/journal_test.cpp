@@ -635,6 +635,18 @@ TEST(Journal, ListsThePartsOfAPalletInForce) {
     EXPECT_EQ(parts[0]->id(), second.id());
 }
 
+TEST(Journal, TellsWhatIsLeftOnAPallet) {
+    // The allocation screen offers the rest of a split pallet as one press.
+    Journal journal;
+    OpenReceipt open = unloading();
+    EXPECT_EQ(journal.leftOnPallet(open, 0), (Cargo{.boxes = 80, .weight = kilograms(160)}));
+    journal.add(Allocation::partOf(open, 0, {.boxes = 30, .weight = grams(61'400)}, kTruck));
+    EXPECT_EQ(journal.leftOnPallet(open, 0), (Cargo{.boxes = 50, .weight = grams(98'600)}));
+    // A cancelled pallet has nothing to offer.
+    open.cancel(1);
+    EXPECT_EQ(journal.leftOnPallet(open, 1), Cargo{});
+}
+
 TEST(Journal, SplitPalletIsWhereItsLatestPartWent) {
     Journal journal;
     const OpenReceipt open = unloading();

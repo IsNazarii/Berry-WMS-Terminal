@@ -2,6 +2,8 @@
 
 #include "wms/display_format.h"
 
+#include <chrono>
+
 namespace wms::ui {
 
 QString kilogramsText(Weight weight) { return QString::fromStdString(displayKilograms(weight)); }
@@ -18,6 +20,16 @@ QString palletsText(int count) {
         word = "палети";
     }
     return QString("%1 %2").arg(count).arg(QString::fromUtf8(word));
+}
+
+QDateTime localDateTimeOf(TimePoint at) {
+    const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(at.time_since_epoch()).count();
+    return QDateTime::fromMSecsSinceEpoch(ms);
+}
+
+QString timeInDay(TimePoint at, const WorkDay& day) {
+    const bool inDay = at >= day.openedAt() && (!day.closedAt() || at <= *day.closedAt());
+    return localDateTimeOf(at).toString(inDay ? "HH:mm" : "dd.MM HH:mm");
 }
 
 } // namespace wms::ui

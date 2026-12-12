@@ -94,6 +94,11 @@ public:
     // parts, oldest first; empty while it is free. Pointers valid until the next add().
     [[nodiscard]] std::vector<const Allocation*> allocationsOf(const Uuid& receiptId,
                                                                std::size_t weighingIndex) const;
+    // What of the weighing no allocation in force has taken: all of it while
+    // it is free, the rest of a split pallet, nothing for a cancelled line.
+    // Throws std::out_of_range for an index outside the receipt.
+    [[nodiscard]] Cargo leftOnPallet(const Receipt& receipt, std::size_t weighingIndex) const;
+    [[nodiscard]] Cargo leftOnPallet(const OpenReceipt& receipt, std::size_t weighingIndex) const;
     // Closed receipts with boxes that neither a truck nor the warehouse has
     // taken yet, oldest first: the allocation screen's to-do list. Pointers
     // are valid until the next add().

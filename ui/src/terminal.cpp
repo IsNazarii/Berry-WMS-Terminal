@@ -546,18 +546,24 @@ QVariantList Terminal::allocationLines() const {
         [&](const auto* receipt) {
             for (std::size_t i = 0; i < receipt->weighings().size(); ++i) {
                 const Weighing& w = receipt->weighings()[i];
-                QString placedIn;
-                if (const auto destination = journal_.destinationOf(receipt->id(), i)) {
-                    const auto* truckId = std::get_if<TruckId>(&*destination);
-                    placedIn = truckId ? tr("у вантажівці %1").arg(plateOf(*truckId)) : tr("на складі");
+                // A split pallet lies in several places: each is named once, oldest first.
+                QStringList places;
+                for (const Allocation* part : journal_.allocationsOf(receipt->id(), i)) {
+                    const auto* truckId = std::get_if<TruckId>(&part->destination());
+                    const QString place = truckId ? plateOf(*truckId) : tr("склад");
+                    if (!places.contains(place)) places << place;
                 }
+                const Cargo left = journal_.leftOnPallet(*receipt, i);
                 list.append(QVariantMap{
                     {"index", static_cast<int>(i)},
                     {"crop", cropName(w.cropCode)},
                     {"boxes", w.boxCount},
                     {"net", kilogramsText(w.net())},
                     {"cancelled", w.cancelled},
-                    {"placedIn", placedIn},
+                    {"placedIn", places.isEmpty() ? QString() : tr("у %1").arg(places.join(", "))},
+                    // Boxes still on the pallet: all of them while it is free, the rest of a split one.
+                    {"leftBoxes", left.boxes},
+                    {"split", !places.isEmpty() && left.boxes > 0},
                 });
             }
         },
@@ -1210,6 +1216,7 @@ void Terminal::selectAllocationReceipt(const QString& receiptId) {
     const auto id = Uuid::parse(receiptId.toStdString());
     if (!id || !findSource(*id)) return;
     allocationReceiptId_ = *id;
+    reloadTruckId_.reset();
     emit allocationChanged();
 }
 
@@ -1222,8 +1229,14 @@ QString Terminal::allocateWeighing(int index, const QString& destinationId) {
     return std::visit(
         [&](const auto* receipt) {
             if (index < 0 || index >= static_cast<int>(receipt->weighings().size())) return tr("Немає такого рядка");
-            return allocate(*source, Allocation::wholeWeighing(*receipt, static_cast<std::size_t>(index),
-                                                               std::get<Destination>(destination), currentOperatorId_));
+            const auto i = static_cast<std::size_t>(index);
+            const auto& to = std::get<Destination>(destination);
+            // The rest of a split pallet goes as a part: exactly what is left on it.
+            if (!journal_.allocationsOf(receipt->id(), i).empty()) {
+                return allocate(*source,
+                                Allocation::partOf(*receipt, i, journal_.leftOnPallet(*receipt, i), to, currentOperatorId_));
+            }
+            return allocate(*source, Allocation::wholeWeighing(*receipt, i, to, currentOperatorId_));
         },
         *source);
 }

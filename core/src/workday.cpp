@@ -125,6 +125,23 @@ std::optional<Destination> placeOf(const Uuid& recordId, const Journal& journal)
     return std::nullopt;
 }
 
+// The same berries as the record (crop, receipt and pallet number), with
+// another cargo and place. The record must exist; a shipment goes to a truck.
+std::variant<Allocation, StockShipment> reloaded(const Uuid& recordId, const Cargo& cargo, const Destination& to,
+                                                 const Journal& journal, std::optional<OperatorId> by) {
+    if (const Allocation* a = journal.findAllocation(recordId)) {
+        return Allocation{Uuid::generateV7(), Clock::now(),       a->receiptId(), to, a->cropCode(),
+                          cargo,              a->weighingIndex(), SyncStatus::Pending, by};
+    }
+    const StockShipment& s = *journal.findShipment(recordId);
+    return StockShipment::create(s.cropCode(), cargo, std::get<TruckId>(to), by);
+}
+
+Cargo cargoOfRecord(const Uuid& recordId, const Journal& journal) {
+    if (const Allocation* a = journal.findAllocation(recordId)) return a->cargo();
+    return journal.findShipment(recordId)->cargo();
+}
+
 } // namespace
 
 std::optional<std::string> WorkDay::whyNotReloading(const Destination& place) const {
@@ -152,29 +169,67 @@ AllocationReversal WorkDay::takeOff(const Uuid& recordId, const Journal& journal
     return AllocationReversal{Uuid::generateV7(), Clock::now(), recordId, SyncStatus::Pending, by, reason};
 }
 
+std::optional<std::string> WorkDay::whyNotMovedTo(const Uuid& recordId, const Destination& to,
+                                                  const Journal& journal) const {
+    if (journal.findShipment(recordId) != nullptr && std::holds_alternative<ToWarehouse>(to)) {
+        return "Зі складу — лише у вантажівку; щоб повернути ящики на склад, зніміть їх";
+    }
+    if (placeOf(recordId, journal) == to) return "Це те саме місце";
+    return whyNotReloading(to);
+}
+
 std::vector<std::string> WorkDay::validateMove(const Uuid& recordId, const Destination& to,
                                                const Journal& journal) const {
     std::vector<std::string> errors = validateTakeOff(recordId, journal);
     if (!errors.empty()) return errors;
-    if (journal.findShipment(recordId) != nullptr && std::holds_alternative<ToWarehouse>(to)) {
-        return {"Зі складу — лише у вантажівку; щоб повернути ящики на склад, зніміть їх"};
-    }
-    if (placeOf(recordId, journal) == to) return {"Це те саме місце"};
-    if (auto why = whyNotReloading(to)) errors.push_back(std::move(*why));
+    if (auto why = whyNotMovedTo(recordId, to, journal)) errors.push_back(std::move(*why));
     return errors;
 }
 
 WorkDay::Move WorkDay::move(const Uuid& recordId, const Destination& to, const Journal& journal,
                             std::optional<OperatorId> by, std::string_view reason) const {
     if (!validateMove(recordId, to, journal).empty()) throw std::logic_error("Loading record cannot be moved");
-    AllocationReversal takenOff{Uuid::generateV7(), Clock::now(), recordId, SyncStatus::Pending, by, reason};
     // Same cargo and pallet number: the berries are the same, only the place changes.
-    if (const Allocation* a = journal.findAllocation(recordId)) {
-        return {std::move(takenOff), Allocation{Uuid::generateV7(), Clock::now(), a->receiptId(), to, a->cropCode(),
-                                                a->cargo(), a->weighingIndex(), SyncStatus::Pending, by}};
+    return {AllocationReversal{Uuid::generateV7(), Clock::now(), recordId, SyncStatus::Pending, by, reason},
+            reloaded(recordId, cargoOfRecord(recordId, journal), to, journal, by)};
+}
+
+std::vector<std::string> WorkDay::validateSplit(const Uuid& recordId, const PartOnScale& part,
+                                                const std::optional<Destination>& to, const Journal& journal) const {
+    std::vector<std::string> errors = validateTakeOff(recordId, journal);
+    if (!errors.empty()) return errors;
+    const Cargo whole = cargoOfRecord(recordId, journal);
+    if (part.boxes <= 0) {
+        errors.emplace_back("Вкажіть, скільки ящиків знято на ваги");
+    } else if (part.boxes > whole.boxes) {
+        errors.push_back(std::format("У записі лише {} ящ.", whole.boxes));
+    } else if (part.boxes == whole.boxes) {
+        errors.push_back(std::format("Це всі {} ящ.: перемістіть або зніміть увесь запис", whole.boxes));
+    } else if (!part.net().isPositive()) {
+        errors.emplace_back("Вага частини має бути більшою за нуль: перевірте показ ваг і тару");
+    } else if (part.net() >= whole.weight) {
+        // The rest would weigh nothing: the reading or the tare is wrong.
+        errors.push_back(std::format("{} ящ. не можуть важити {}: увесь запис — {} ящ., {}", part.boxes,
+                                     formatWeight(part.net()), whole.boxes, formatWeight(whole.weight)));
     }
-    const StockShipment& s = *journal.findShipment(recordId);
-    return {std::move(takenOff), StockShipment::create(s.cropCode(), s.cargo(), std::get<TruckId>(to), by)};
+    if (to) {
+        if (auto why = whyNotMovedTo(recordId, *to, journal)) errors.push_back(std::move(*why));
+    }
+    return errors;
+}
+
+WorkDay::Split WorkDay::split(const Uuid& recordId, const PartOnScale& part, const std::optional<Destination>& to,
+                              const Journal& journal, std::optional<OperatorId> by, std::string_view reason) const {
+    if (!validateSplit(recordId, part, to, journal).empty()) throw std::logic_error("Loading record cannot be split");
+    const Cargo whole = cargoOfRecord(recordId, journal);
+    const Cargo weighed{.boxes = part.boxes, .weight = part.net()};
+    // The rest is the difference, not a second weighing: the parts add up to
+    // what the receipt says, and drying out is not counted (рішення 12.12).
+    const Cargo rest{.boxes = whole.boxes - weighed.boxes, .weight = whole.weight - weighed.weight};
+    Split result{AllocationReversal{Uuid::generateV7(), Clock::now(), recordId, SyncStatus::Pending, by, reason},
+                 reloaded(recordId, rest, *placeOf(recordId, journal), journal, by), std::nullopt};
+    if (to) result.part = reloaded(recordId, weighed, *to, journal, by);
+    return result;
 }
 
 std::optional<Destination> WorkDay::nextDestination(const Uuid& receiptId, std::string_view cropCode,

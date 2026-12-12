@@ -169,6 +169,33 @@ public:
     [[nodiscard]] Move move(const Uuid& recordId, const Destination& to, const Journal& journal,
                             std::optional<OperatorId> by = std::nullopt, std::string_view reason = {}) const;
 
+    // Boxes taken off a loading record and weighed on their own. Weight comes
+    // only from the scale (рішення 12.12): splitting by boxes would guess.
+    struct PartOnScale {
+        int boxes = 0;
+        Weight gross;
+        Weight tarePerBox;
+        [[nodiscard]] Weight net() const noexcept { return gross - tarePerBox * boxes; }
+    };
+    // A split takes the record back and makes two: the rest stays where it was
+    // (the record minus the part, so the parts add up to the receipt exactly)
+    // and the weighed part goes elsewhere, or nowhere when it is taken off.
+    struct Split {
+        AllocationReversal takenOff;
+        std::variant<Allocation, StockShipment> rest;
+        std::optional<std::variant<Allocation, StockShipment>> part;
+    };
+    // validateTakeOff(), the part is less than the record in boxes and in
+    // weight, and `to` (when given) passes validateMove()'s place rules.
+    [[nodiscard]] std::vector<std::string> validateSplit(const Uuid& recordId, const PartOnScale& part,
+                                                         const std::optional<Destination>& to,
+                                                         const Journal& journal) const;
+    // Save takenOff, rest, part in this order: each passes the journal's pallet checks.
+    // Throws std::logic_error when validateSplit() is not empty.
+    [[nodiscard]] Split split(const Uuid& recordId, const PartOnScale& part, const std::optional<Destination>& to,
+                              const Journal& journal, std::optional<OperatorId> by = std::nullopt,
+                              std::string_view reason = {}) const;
+
     // The receipt leaves the open list; the caller puts it into the journal.
     // Throws std::logic_error when OpenReceipt::validateClose() is not empty.
     [[nodiscard]] Receipt closeReceipt(const Uuid& receiptId, Settlement settlement);
@@ -217,6 +244,10 @@ private:
     [[nodiscard]] bool accepts(const Destination& destination) const noexcept;
     // Why berries can neither come off nor go onto the place; nullopt when they can.
     [[nodiscard]] std::optional<std::string> whyNotReloading(const Destination& place) const;
+    // Why the record cannot go to `to`: the same place, a shipment back to the
+    // warehouse, or a truck that does not load here.
+    [[nodiscard]] std::optional<std::string> whyNotMovedTo(const Uuid& recordId, const Destination& to,
+                                                           const Journal& journal) const;
 
     Uuid id_;
     std::chrono::year_month_day date_;

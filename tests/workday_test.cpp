@@ -784,3 +784,110 @@ TEST(WorkDay, AutoAllocationAndCancelRememberTheOperator) {
     ASSERT_EQ(reversals.size(), 1U);
     EXPECT_EQ(reversals[0].reversedBy(), kOksana);
 }
+
+// Splitting (рішення 12.12): some boxes come off the record onto the scale;
+// their net is measured, the rest is what the record weighed minus it.
+
+TEST(WorkDay, PartWeighedOnTheScaleGoesToAnotherTruck) {
+    Unloading u;
+    (void)u.weigh(raspberryPallet(), u.first); // 80 boxes, 160 kg net
+    const Uuid loaded = u.journal.allocations().back().id();
+    const WorkDay::PartOnScale part{.boxes = 10, .gross = grams(23'000), .tarePerBox = grams(300)};
+    EXPECT_EQ(part.net(), grams(20'000));
+
+    EXPECT_TRUE(u.day.validateSplit(loaded, part, u.second, u.journal).empty());
+    const WorkDay::Split split = u.day.split(loaded, part, u.second, u.journal, kPetro, "добрати BI2222BB");
+    EXPECT_EQ(split.takenOff.allocationId(), loaded);
+    EXPECT_EQ(split.takenOff.reason(), "добрати BI2222BB");
+    const auto& rest = std::get<Allocation>(split.rest);
+    EXPECT_EQ(rest.destination(), Destination{u.first});
+    EXPECT_EQ(rest.cargo(), (Cargo{.boxes = 70, .weight = grams(140'000)}));
+    EXPECT_EQ(rest.weighingIndex(), 0U);
+    EXPECT_EQ(rest.allocatedBy(), kPetro);
+    ASSERT_TRUE(split.part.has_value());
+    const auto& moved = std::get<Allocation>(*split.part);
+    EXPECT_EQ(moved.destination(), Destination{u.second});
+    EXPECT_EQ(moved.cargo(), (Cargo{.boxes = 10, .weight = grams(20'000)}));
+    EXPECT_EQ(moved.weighingIndex(), 0U);
+
+    // Saved in this order, each record passes the journal's pallet checks.
+    const OpenReceipt& open = *u.day.findReceipt(u.receipt);
+    u.journal.add(split.takenOff);
+    EXPECT_TRUE(u.journal.validateAllocation(rest, open).empty());
+    u.journal.add(rest);
+    EXPECT_TRUE(u.journal.validateAllocation(moved, open).empty());
+    u.journal.add(moved);
+    EXPECT_EQ(u.journal.loadOf(u.first).boxes, 70);
+    EXPECT_EQ(u.journal.loadOf(u.second).boxes, 10);
+    EXPECT_EQ(u.journal.loadOf(u.first).weight + u.journal.loadOf(u.second).weight, grams(160'000));
+}
+
+TEST(WorkDay, PartTakenOffTheTruckHangs) {
+    Unloading u;
+    (void)u.weigh(raspberryPallet(), u.first);
+    const Uuid loaded = u.journal.allocations().back().id();
+    const WorkDay::Split split = u.day.split(
+        loaded, {.boxes = 30, .gross = grams(69'000), .tarePerBox = grams(300)}, std::nullopt, u.journal);
+    EXPECT_FALSE(split.part.has_value());
+
+    u.journal.add(split.takenOff);
+    u.journal.add(std::get<Allocation>(split.rest));
+    EXPECT_EQ(u.journal.loadOf(u.first), (Cargo{.boxes = 50, .weight = grams(100'000)}));
+    EXPECT_EQ(u.journal.unallocatedOf(*u.day.findReceipt(u.receipt), "raspberry"),
+              (Cargo{.boxes = 30, .weight = grams(60'000)}));
+}
+
+TEST(WorkDay, PartMustBeLessThanTheWholeRecord) {
+    Unloading u;
+    (void)u.weigh(raspberryPallet(), u.first);
+    const Uuid loaded = u.journal.allocations().back().id();
+    const auto check = [&](WorkDay::PartOnScale part) { return u.day.validateSplit(loaded, part, u.second, u.journal); };
+
+    EXPECT_TRUE(mentions(check({.boxes = 0, .gross = grams(5'000), .tarePerBox = grams(300)}), "скільки ящиків"));
+    EXPECT_TRUE(mentions(check({.boxes = 80, .gross = grams(184'000), .tarePerBox = grams(300)}), "увесь запис"));
+    EXPECT_TRUE(mentions(check({.boxes = 90, .gross = grams(184'000), .tarePerBox = grams(300)}), "лише 80"));
+    EXPECT_TRUE(mentions(check({.boxes = 10, .gross = grams(3'000), .tarePerBox = grams(300)}), "більшою за нуль"));
+    // 10 boxes cannot weigh all the 160 kg: nothing would be left for 70.
+    EXPECT_TRUE(mentions(check({.boxes = 10, .gross = grams(163'000), .tarePerBox = grams(300)}), "не можуть важити"));
+    EXPECT_THROW((void)u.day.split(loaded, {.boxes = 0, .gross = grams(5'000), .tarePerBox = grams(300)}, u.second,
+                                   u.journal),
+                 std::logic_error);
+}
+
+TEST(WorkDay, SplitFollowsTheMoveRules) {
+    Unloading u;
+    (void)u.weigh(raspberryPallet(), u.first);
+    const Uuid loaded = u.journal.allocations().back().id();
+    const WorkDay::PartOnScale part{.boxes = 10, .gross = grams(23'000), .tarePerBox = grams(300)};
+
+    EXPECT_TRUE(mentions(u.day.validateSplit(loaded, part, u.first, u.journal), "те саме місце"));
+    u.day.departTruck(u.second);
+    EXPECT_TRUE(mentions(u.day.validateSplit(loaded, part, u.second, u.journal), "BI2222BB"));
+    EXPECT_TRUE(mentions(u.day.validateSplit(Uuid::generateV7(), part, ToWarehouse{}, u.journal), "не знайдено"));
+    u.day.departTruck(u.first);
+    EXPECT_TRUE(mentions(u.day.validateSplit(loaded, part, std::nullopt, u.journal), "BI1111AA"));
+}
+
+TEST(WorkDay, ShipmentSplitsBetweenTrucksOrReturnsPartToTheWarehouse) {
+    Unloading u;
+    (void)u.weigh(raspberryPallet(), ToWarehouse{}); // 80 boxes, 160 kg in stock
+    const StockShipment shipment = u.journal.shipmentOf("raspberry", 20, u.first, kOksana); // 40 kg
+    u.journal.add(shipment);
+    const WorkDay::PartOnScale part{.boxes = 5, .gross = grams(11'500), .tarePerBox = grams(300)};
+
+    EXPECT_TRUE(mentions(u.day.validateSplit(shipment.id(), part, ToWarehouse{}, u.journal), "лише у вантажівку"));
+    const WorkDay::Split split = u.day.split(shipment.id(), part, u.second, u.journal, kPetro);
+    const auto& rest = std::get<StockShipment>(split.rest);
+    EXPECT_EQ(rest.truckId(), u.first);
+    EXPECT_EQ(rest.cargo(), (Cargo{.boxes = 15, .weight = grams(30'000)}));
+    const auto& moved = std::get<StockShipment>(*split.part);
+    EXPECT_EQ(moved.truckId(), u.second);
+    EXPECT_EQ(moved.cargo(), (Cargo{.boxes = 5, .weight = grams(10'000)}));
+
+    // Taking part off sends it back to the warehouse.
+    const WorkDay::Split back = u.day.split(shipment.id(), part, std::nullopt, u.journal);
+    u.journal.add(back.takenOff);
+    u.journal.add(std::get<StockShipment>(back.rest));
+    EXPECT_EQ(u.journal.loadOf(u.first).boxes, 15);
+    EXPECT_EQ(u.journal.stockOf("raspberry"), (Cargo{.boxes = 65, .weight = grams(130'000)}));
+}

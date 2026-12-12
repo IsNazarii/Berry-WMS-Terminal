@@ -172,6 +172,26 @@ TEST(SqliteJournalStore, LoadingRecordsKeepTheirOperator) {
     EXPECT_EQ(journal.shipments()[0].shippedBy(), 5);
 }
 
+TEST(SqliteJournalStore, TakingOffKeepsTheReasonAndCoversShipments) {
+    sqlite::Database db{":memory:"};
+    SqliteJournalStore store{db};
+    const Receipt receipt = sampleReceipt();
+    store.save(receipt);
+    const Allocation allocation = Allocation::wholeWeighing(receipt, 0, kTruck, 3);
+    store.save(allocation);
+    store.save(AllocationReversal::of(allocation, 4, "довантажили іншу"));
+    const StockShipment shipment = StockShipment::create("raspberry", {.boxes = 1, .weight = kilograms(2)}, kTruck, 5);
+    store.save(shipment);
+    store.save(AllocationReversal::of(shipment, 4)); // no reason given
+
+    const Journal journal = store.load();
+    ASSERT_NE(journal.reversalFor(allocation.id()), nullptr);
+    EXPECT_EQ(journal.reversalFor(allocation.id())->reason(), "довантажили іншу");
+    ASSERT_NE(journal.reversalFor(shipment.id()), nullptr);
+    EXPECT_EQ(journal.reversalFor(shipment.id())->reason(), "");
+    EXPECT_EQ(journal.loadOf(kTruck), Cargo{});
+}
+
 TEST(SqliteJournalStore, SameIdIsSavedOnce) {
     sqlite::Database db{":memory:"};
     SqliteJournalStore store{db};
@@ -263,6 +283,7 @@ TEST(SqliteJournalStore, OldRecordsGetTheSessionTheyFellInto) {
     db.execute("ALTER TABLE allocation DROP COLUMN allocated_by");
     db.execute("ALTER TABLE allocation_reversal DROP COLUMN reversed_by");
     db.execute("ALTER TABLE stock_shipment DROP COLUMN shipped_by");
+    db.execute("ALTER TABLE allocation_reversal DROP COLUMN reason");
     db.execute("PRAGMA user_version = 9");
     migrateSchema(db);
 

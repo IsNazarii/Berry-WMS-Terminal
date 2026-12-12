@@ -59,10 +59,12 @@ LoadingHistory::LoadingHistory(const WorkDay& day, const Journal& journal,
             .by = a.allocatedBy(),
             .reversedAt = reversal ? std::optional{reversal->createdAt()} : std::nullopt,
             .reversedBy = reversal ? reversal->reversedBy() : std::nullopt,
+            .reversalReason = reversal ? reversal->reason() : std::string{},
         });
     }
     for (const StockShipment& s : journal.shipments()) {
         if (!isDayTruck(s.truckId())) continue;
+        const AllocationReversal* reversal = journal.reversalFor(s.id());
         entries_.push_back({
             .recordId = s.id(),
             .at = s.createdAt(),
@@ -73,8 +75,9 @@ LoadingHistory::LoadingHistory(const WorkDay& day, const Journal& journal,
             .supplierId = std::nullopt,
             .weighingIndex = std::nullopt,
             .by = s.shippedBy(),
-            .reversedAt = std::nullopt,
-            .reversedBy = std::nullopt,
+            .reversedAt = reversal ? std::optional{reversal->createdAt()} : std::nullopt,
+            .reversedBy = reversal ? reversal->reversedBy() : std::nullopt,
+            .reversalReason = reversal ? reversal->reason() : std::string{},
         });
     }
     // Stable: records of the same instant keep the journal's order.

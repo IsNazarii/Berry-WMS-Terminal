@@ -18,7 +18,7 @@ namespace {
 // in kopecks (_kop), weight in grams (_g); enums are spelled out as text, so
 // reordering an enum in C++ cannot change what old rows mean. STRICT tables
 // reject a value of the wrong type instead of quietly storing it.
-constexpr std::array<std::string_view, 12> kMigrations{
+constexpr std::array<std::string_view, 13> kMigrations{
     R"sql(
     CREATE TABLE receipt (
         id            TEXT PRIMARY KEY,
@@ -276,6 +276,13 @@ constexpr std::array<std::string_view, 12> kMigrations{
     ALTER TABLE allocation ADD COLUMN allocated_by INTEGER CHECK (allocated_by > 0);
     ALTER TABLE allocation_reversal ADD COLUMN reversed_by INTEGER CHECK (reversed_by > 0);
     ALTER TABLE stock_shipment ADD COLUMN shipped_by INTEGER CHECK (shipped_by > 0);
+    )sql",
+
+    // Taking berries off a truck (рішення 12.12): the operator's optional note.
+    // Empty, not NULL, for none: old reversals had nothing to say either.
+    // allocation_id may now name a stock_shipment as well (same UUID space).
+    R"sql(
+    ALTER TABLE allocation_reversal ADD COLUMN reason TEXT NOT NULL DEFAULT '';
     )sql",
 };
 

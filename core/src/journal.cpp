@@ -100,7 +100,7 @@ Cargo Journal::loadOf(const TruckId& truckId) const noexcept {
     for (const auto& a : activeAllocations()) {
         if (a.destination() == Destination{truckId}) load += a.cargo();
     }
-    for (const auto& s : shipments_) {
+    for (const auto& s : activeShipments()) {
         if (s.truckId() == truckId) load += s.cargo();
     }
     return load;
@@ -111,7 +111,7 @@ Cargo Journal::stockOf(std::string_view cropCode) const noexcept {
     for (const auto& a : activeAllocations()) {
         if (std::holds_alternative<ToWarehouse>(a.destination()) && a.cropCode() == cropCode) stock += a.cargo();
     }
-    for (const auto& s : shipments_) {
+    for (const auto& s : activeShipments()) {
         if (s.cropCode() == cropCode) stock -= s.cargo();
     }
     return stock;
@@ -134,9 +134,19 @@ const Receipt* Journal::findReceipt(const Uuid& id) const noexcept {
     return nullptr;
 }
 
-const AllocationReversal* Journal::reversalFor(const Uuid& allocationId) const noexcept {
-    const auto found = std::ranges::find(reversals_, allocationId, &AllocationReversal::allocationId);
+const AllocationReversal* Journal::reversalFor(const Uuid& recordId) const noexcept {
+    const auto found = std::ranges::find(reversals_, recordId, &AllocationReversal::allocationId);
     return found == reversals_.end() ? nullptr : &*found;
+}
+
+const Allocation* Journal::findAllocation(const Uuid& id) const noexcept {
+    const auto found = std::ranges::find(allocations_, id, &Allocation::id);
+    return found == allocations_.end() ? nullptr : &*found;
+}
+
+const StockShipment* Journal::findShipment(const Uuid& id) const noexcept {
+    const auto found = std::ranges::find(shipments_, id, &StockShipment::id);
+    return found == shipments_.end() ? nullptr : &*found;
 }
 
 const Payment* Journal::paymentFor(const Uuid& receiptId) const noexcept {
@@ -299,20 +309,22 @@ std::vector<std::string> Journal::checkAllocation(const Allocation& allocation, 
 
 std::vector<std::string> Journal::validateReversal(const AllocationReversal& reversal) const {
     std::vector<std::string> errors = reversal.validate();
-    const auto found = std::ranges::find(allocations_, reversal.allocationId(), &Allocation::id);
-    if (found == allocations_.end()) {
-        errors.emplace_back("Розподіл не знайдено в журналі");
+    const Allocation* allocation = findAllocation(reversal.allocationId());
+    if (allocation == nullptr && findShipment(reversal.allocationId()) == nullptr) {
+        errors.emplace_back("Запис вантаження не знайдено в журналі");
         return errors;
     }
-    if (reversed_.contains(found->id())) {
-        errors.emplace_back("Розподіл вже скасовано");
+    if (reversed_.contains(reversal.allocationId())) {
+        errors.emplace_back("Вже знято");
         return errors;
     }
-    if (std::holds_alternative<ToWarehouse>(found->destination())) {
-        const Cargo stock = stockOf(found->cropCode());
-        if (stock.boxes < found->cargo().boxes) {
+    // A shipment taken back only adds to the stock; an allocation into the
+    // warehouse takes from it, so its boxes must still be there.
+    if (allocation != nullptr && std::holds_alternative<ToWarehouse>(allocation->destination())) {
+        const Cargo stock = stockOf(allocation->cropCode());
+        if (stock.boxes < allocation->cargo().boxes) {
             errors.push_back(std::format("На складі лише {} ящ. культури {}: решту вже відвантажено", stock.boxes,
-                                         found->cropCode()));
+                                         allocation->cropCode()));
         }
     }
     return errors;

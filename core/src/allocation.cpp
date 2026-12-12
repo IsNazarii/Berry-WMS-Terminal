@@ -1,5 +1,7 @@
 #include "wms/allocation.h"
 
+#include "wms/text.h"
+
 #include <format>
 #include <stdexcept>
 #include <utility>
@@ -52,11 +54,18 @@ std::string Allocation::describe() const {
 }
 
 AllocationReversal::AllocationReversal(Uuid id, TimePoint createdAt, Uuid allocationId, SyncStatus syncStatus,
-                                       std::optional<OperatorId> reversedBy)
-    : Transaction{id, createdAt, syncStatus}, allocationId_{allocationId}, reversedBy_{checkedOperator(reversedBy)} {}
+                                       std::optional<OperatorId> reversedBy, std::string_view reason)
+    : Transaction{id, createdAt, syncStatus}, allocationId_{allocationId}, reversedBy_{checkedOperator(reversedBy)},
+      reason_{squeezeSpaces(reason)} {}
 
-AllocationReversal AllocationReversal::of(const Allocation& allocation, std::optional<OperatorId> by) {
-    return AllocationReversal{Uuid::generateV7(), Clock::now(), allocation.id(), SyncStatus::Pending, by};
+AllocationReversal AllocationReversal::of(const Allocation& allocation, std::optional<OperatorId> by,
+                                          std::string_view reason) {
+    return AllocationReversal{Uuid::generateV7(), Clock::now(), allocation.id(), SyncStatus::Pending, by, reason};
+}
+
+AllocationReversal AllocationReversal::of(const StockShipment& shipment, std::optional<OperatorId> by,
+                                          std::string_view reason) {
+    return AllocationReversal{Uuid::generateV7(), Clock::now(), shipment.id(), SyncStatus::Pending, by, reason};
 }
 
 std::vector<std::string> AllocationReversal::validate() const {

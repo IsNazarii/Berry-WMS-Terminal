@@ -68,8 +68,12 @@ public:
     // back or not, and every shipment from the warehouse. Valid until the next add().
     [[nodiscard]] std::span<const Allocation> allocations() const noexcept { return allocations_; }
     [[nodiscard]] std::span<const StockShipment> shipments() const noexcept { return shipments_; }
-    // The reversal that took the allocation back; nullptr while it is in force.
-    [[nodiscard]] const AllocationReversal* reversalFor(const Uuid& allocationId) const noexcept;
+    // The reversal that took the allocation or shipment back; nullptr while it is in force.
+    [[nodiscard]] const AllocationReversal* reversalFor(const Uuid& recordId) const noexcept;
+    // A loading record by id, taken back or not; nullptr when there is none
+    // of that type. Pointers valid until the next add().
+    [[nodiscard]] const Allocation* findAllocation(const Uuid& id) const noexcept;
+    [[nodiscard]] const StockShipment* findShipment(const Uuid& id) const noexcept;
 
     // Whether any record names the crop, cancelled receipt lines included.
     [[nodiscard]] bool mentionsCrop(std::string_view cropCode) const noexcept;
@@ -103,8 +107,9 @@ public:
     [[nodiscard]] Allocation boxesOf(const OpenReceipt& receipt, std::string_view cropCode, int boxes,
                                      Destination destination, std::optional<OperatorId> by = std::nullopt) const;
 
-    // Operator-facing check before a reversal is added: the allocation is known
-    // and not taken back yet, and warehouse stock still holds its boxes.
+    // Operator-facing check before a reversal is added: the allocation or
+    // shipment is known and not taken back yet, and for an allocation into the
+    // warehouse the stock still holds its boxes.
     [[nodiscard]] std::vector<std::string> validateReversal(const AllocationReversal& reversal) const;
 
     // Operator-facing check before an allocation is added: its own errors plus
@@ -141,6 +146,9 @@ private:
     [[nodiscard]] auto activeAllocations() const noexcept {
         return allocations_ | std::views::filter([this](const Allocation& a) { return !reversed_.contains(a.id()); });
     }
+    [[nodiscard]] auto activeShipments() const noexcept {
+        return shipments_ | std::views::filter([this](const StockShipment& s) { return !reversed_.contains(s.id()); });
+    }
     // What allocations have already taken of the crop from the receipt.
     [[nodiscard]] Cargo allocatedOf(const Uuid& receiptId, std::string_view cropCode) const noexcept;
     // What allocations have already taken off one weighing, whole or in parts.
@@ -155,8 +163,8 @@ private:
     std::vector<Allocation> allocations_;
     std::vector<StockShipment> shipments_;
     std::vector<AllocationReversal> reversals_;
-    // Ids of the allocations reversals point at; a reversal synced in before
-    // its allocation is already counted when the allocation comes.
+    // Ids of the allocations and shipments reversals point at; a reversal synced
+    // in before its record is already counted when the record comes.
     std::set<Uuid> reversed_;
 };
 

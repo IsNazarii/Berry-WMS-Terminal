@@ -31,7 +31,7 @@ flowchart LR
 | Шар | Каталог | Ціль CMake | Залежить від | Що містить |
 |---|---|---|---|---|
 | Ядро | `core/` | `wms_core` (статична бібліотека) | лише стандартна бібліотека C++20 | доменні класи, правила, валідація, обчислення |
-| Інфраструктура | `infra/` | `wms_infra` + `sqlite3` (амальгамація) | core; Qt — лише для ваг і друку | обгортка SQLite (`sqlite::Database`/`Statement`/`ScopedTransaction`) ✅; схема з версіями (`migrateSchema`, 12 міграцій) + `SqliteJournalStore` + `SqliteSessionStore` + `SqliteRepository<T>` + `backupDatabase` ✅; ваги RS-232 (`wms_serial`) ✅; друк чека (`wms_print`) ✅; HTTP-sync — далі |
+| Інфраструктура | `infra/` | `wms_infra` + `sqlite3` (амальгамація) | core; Qt — лише для ваг і друку | обгортка SQLite (`sqlite::Database`/`Statement`/`ScopedTransaction`) ✅; схема з версіями (`migrateSchema`, 13 міграцій) + `SqliteJournalStore` + `SqliteSessionStore` + `SqliteRepository<T>` + `backupDatabase` ✅; ваги RS-232 (`wms_serial`) ✅; друк чека (`wms_print`) ✅; HTTP-sync — далі |
 | Інтерфейс | `ui/` | `wms_ui` + `wms_uiplugin` (QML-модуль `BerryWms.Ui`) | core, infra, Qt Quick | QML-екрани і тонкі адаптери |
 | Точка входу | `app/` | `wms_terminal` (виконуваний) | ui | `main()`: створює `QGuiApplication`, завантажує `Main.qml` |
 | Тести | `tests/` | `wms_core_tests`, `wms_infra_tests`, `wms_serial_tests`, `wms_print_tests` | core / infra, GoogleTest | 293 тести ядра, 42 infra на справжній SQLite, 7 порту ваг на псевдотерміналі, 14 друку (зображення й PDF) |
@@ -244,6 +244,8 @@ sequenceDiagram
     рядки сесією, відкритою на момент запису. Окремим кроком, щоб заповнення перевірялося тестом окремо.
   - ✅ Сторно розподілу: міграція 8 — таблиця `allocation_reversal` (`allocation_id` без зовнішнього ключа:
     sync може привезти сторно раніше за розподіл).
+  - ✅ Причина зняття: міграція 13 — `allocation_reversal.reason TEXT NOT NULL DEFAULT ''` (порожньо — без причини);
+    `allocation_id` тепер може називати й `stock_shipment` (перевантаження, рішення 12.12).
   - ✅ Хто вантажив: міграція 12 — `allocated_by`, `reversed_by`, `shipped_by` (`CHECK (> 0)`, `NULL` дозволено).
     Старі записи лишаються з `NULL` — на «Історії» «—»: вигаданий оператор в історії вантаження вводив би в оману
     (на відміну від `paid_by`, міграція 4).

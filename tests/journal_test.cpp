@@ -317,6 +317,34 @@ TEST(Journal, CannotShipMoreThanIsInStock) {
     EXPECT_TRUE(journal.validateShipment(journal.shipmentOf("raspberry", 100, kTruck)).empty());
 }
 
+TEST(Journal, ShipmentTakenBackReturnsToTheWarehouse) {
+    Journal journal = journalWithStock();
+    const Cargo before = journal.stockOf("raspberry");
+    const StockShipment s = journal.shipmentOf("raspberry", 10, kTruck);
+    journal.add(s);
+
+    EXPECT_TRUE(journal.validateReversal(AllocationReversal::of(s)).empty());
+    journal.add(AllocationReversal::of(s));
+    EXPECT_EQ(journal.loadOf(kTruck), Cargo{});
+    EXPECT_EQ(journal.stockOf("raspberry"), before);
+    EXPECT_NE(journal.reversalFor(s.id()), nullptr);
+    EXPECT_TRUE(mentions(journal.validateReversal(AllocationReversal::of(s)), "Вже знято"));
+}
+
+TEST(Journal, FindsLoadingRecordsById) {
+    Journal journal = journalWithStock();
+    const StockShipment s = journal.shipmentOf("raspberry", 10, kTruck);
+    journal.add(s);
+    const Allocation a = journal.allocations().front();
+
+    ASSERT_NE(journal.findAllocation(a.id()), nullptr);
+    EXPECT_EQ(journal.findAllocation(a.id())->id(), a.id());
+    ASSERT_NE(journal.findShipment(s.id()), nullptr);
+    EXPECT_EQ(journal.findShipment(s.id())->cargo().boxes, 10);
+    EXPECT_EQ(journal.findAllocation(s.id()), nullptr);
+    EXPECT_EQ(journal.findShipment(a.id()), nullptr);
+}
+
 TEST(Journal, OfflineOvershipmentIsKeptAsNegativeStock) {
     // Two terminals shipped the same stock while offline: both facts stay,
     // the negative stock tells the logistician to sort it out.
@@ -646,13 +674,13 @@ TEST(Journal, ReversalIsCheckedAgainstTheJournal) {
     Journal journal;
     const OpenReceipt open = unloading();
     const Allocation a = Allocation::wholeWeighing(open, 0, kTruck);
-    EXPECT_TRUE(mentions(journal.validateReversal(AllocationReversal::of(a)), "Розподіл не знайдено"));
+    EXPECT_TRUE(mentions(journal.validateReversal(AllocationReversal::of(a)), "не знайдено"));
 
     journal.add(a);
     const AllocationReversal reversal = AllocationReversal::of(a);
     EXPECT_TRUE(journal.validateReversal(reversal).empty());
     journal.add(reversal);
-    EXPECT_TRUE(mentions(journal.validateReversal(AllocationReversal::of(a)), "вже скасовано"));
+    EXPECT_TRUE(mentions(journal.validateReversal(AllocationReversal::of(a)), "Вже знято"));
 }
 
 TEST(Journal, PalletShippedOnFromTheWarehouseCannotBeTakenBack) {

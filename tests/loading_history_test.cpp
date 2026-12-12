@@ -262,3 +262,18 @@ TEST(LoadingHistory, WarehouseOfAClosedDayLeavesOutShipmentsMadeAfterIt) {
     EXPECT_EQ(history.warehouse()[0].cargo.boxes, 3);
     EXPECT_EQ(history.intoTruck(truck.id()).size(), 2U); // the trip keeps both
 }
+
+TEST(LoadingHistory, ShipmentTakenOffStaysListedWithTheReason) {
+    WorkDay day = openDay();
+    const TruckId truck = day.addTruck("BI1111AA", 60).id();
+    Journal journal;
+    const StockShipment shipment = StockShipment::create("raspberry", {.boxes = 2, .weight = kilograms(4)}, truck, kOksana);
+    journal.add(shipment);
+    journal.add(AllocationReversal::of(shipment, kPetro, "не та вантажівка"));
+
+    const auto rows = LoadingHistory{day, journal}.intoTruck(truck);
+    ASSERT_EQ(rows.size(), 1U);
+    EXPECT_TRUE(rows[0].reversed());
+    EXPECT_EQ(rows[0].reversedBy, kPetro);
+    EXPECT_EQ(rows[0].reversalReason, "не та вантажівка");
+}

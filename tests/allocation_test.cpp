@@ -1,4 +1,5 @@
 #include "wms/allocation.h"
+#include "wms/shipment.h"
 
 #include <gtest/gtest.h>
 
@@ -161,4 +162,20 @@ TEST(AllocationReversal, RemembersWhoTookItBack) {
     EXPECT_EQ(AllocationReversal::of(a, 4).reversedBy(), 4);
     EXPECT_EQ(AllocationReversal::of(a).reversedBy(), std::nullopt);
     EXPECT_THROW((void)AllocationReversal::of(a, -1), std::invalid_argument);
+}
+
+TEST(AllocationReversal, KeepsTheOperatorsReason) {
+    // Optional: a click that missed needs no story, a reload may.
+    const auto a = Allocation::wholeWeighing(sampleReceipt(), 0, kTruck);
+    EXPECT_EQ(AllocationReversal::of(a, 4, "  довантажили BI2222BB  ").reason(), "довантажили BI2222BB");
+    EXPECT_EQ(AllocationReversal::of(a, 4).reason(), "");
+}
+
+TEST(AllocationReversal, TakesBackAShipmentFromTheWarehouse) {
+    // A shipment allocates warehouse stock to a truck: it is taken back the same way.
+    const auto s = StockShipment::create("raspberry", {.boxes = 20, .weight = kilograms(40)}, kTruck, 3);
+    const auto r = AllocationReversal::of(s, 4, "місклік");
+    EXPECT_EQ(r.allocationId(), s.id());
+    EXPECT_EQ(r.reversedBy(), 4);
+    EXPECT_EQ(r.reason(), "місклік");
 }

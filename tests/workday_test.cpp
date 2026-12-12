@@ -6,6 +6,11 @@
 #include <chrono>
 #include <optional>
 #include <stdexcept>
+#include <string>
+#include <string_view>
+#include <variant>
+#include <vector>
+#include <algorithm>
 
 using namespace wms;
 using namespace std::chrono;
@@ -520,6 +525,10 @@ Weighing strawberryPallet(int boxes = 60) {
 }
 
 // A session with two trucks and a supplier unloading; pallets are added by the tests.
+bool mentions(const std::vector<std::string>& errors, std::string_view fragment) {
+    return std::ranges::any_of(errors, [fragment](const std::string& e) { return e.find(fragment) != std::string::npos; });
+}
+
 struct Unloading {
     WorkDay day = dayWithRaspberryPrice();
     TruckId first = day.addTruck("BI1111AA", 200).id();
@@ -538,6 +547,109 @@ struct Unloading {
 };
 
 } // namespace
+
+// Reloading (рішення 12.12): what lies in a loading truck can be taken off
+// or moved elsewhere; the old record is taken back, a new one made.
+
+TEST(WorkDay, MovedPalletLeavesOneTruckForAnother) {
+    Unloading u;
+    (void)u.weigh(raspberryPallet(), u.first);
+    const Uuid loaded = u.journal.allocations().back().id();
+
+    EXPECT_TRUE(u.day.validateMove(loaded, u.second, u.journal).empty());
+    const WorkDay::Move move = u.day.move(loaded, u.second, u.journal, kPetro, "довантажити BI2222BB");
+    EXPECT_EQ(move.takenOff.allocationId(), loaded);
+    EXPECT_EQ(move.takenOff.reversedBy(), kPetro);
+    EXPECT_EQ(move.takenOff.reason(), "довантажити BI2222BB");
+    const auto& moved = std::get<Allocation>(move.loaded);
+    EXPECT_EQ(moved.destination(), Destination{u.second});
+    EXPECT_EQ(moved.weighingIndex(), 0U);
+    EXPECT_EQ(moved.allocatedBy(), kPetro);
+
+    u.journal.add(move.takenOff);
+    u.journal.add(moved);
+    EXPECT_EQ(u.journal.loadOf(u.first), Cargo{});
+    EXPECT_EQ(u.journal.loadOf(u.second).boxes, 80);
+    EXPECT_EQ(u.journal.destinationOf(u.receipt, 0), Destination{u.second});
+}
+
+TEST(WorkDay, NothingMovesIntoOrOutOfADepartedTruck) {
+    Unloading u;
+    (void)u.weigh(raspberryPallet(), u.first);
+    const Uuid loaded = u.journal.allocations().back().id();
+
+    u.day.departTruck(u.second);
+    EXPECT_TRUE(mentions(u.day.validateMove(loaded, u.second, u.journal), "BI2222BB"));
+    u.day.departTruck(u.first);
+    EXPECT_TRUE(mentions(u.day.validateMove(loaded, ToWarehouse{}, u.journal), "BI1111AA"));
+    EXPECT_TRUE(mentions(u.day.validateTakeOff(loaded, u.journal), "BI1111AA"));
+    EXPECT_THROW((void)u.day.move(loaded, ToWarehouse{}, u.journal), std::logic_error);
+    EXPECT_THROW((void)u.day.takeOff(loaded, u.journal), std::logic_error);
+}
+
+TEST(WorkDay, MoveNeedsAnotherPlace) {
+    Unloading u;
+    (void)u.weigh(raspberryPallet(), u.first);
+    const Uuid loaded = u.journal.allocations().back().id();
+    EXPECT_TRUE(mentions(u.day.validateMove(loaded, u.first, u.journal), "те саме місце"));
+}
+
+TEST(WorkDay, TakenOffPalletHangsAgain) {
+    Unloading u;
+    (void)u.weigh(raspberryPallet(), u.first);
+    const Uuid loaded = u.journal.allocations().back().id();
+
+    EXPECT_TRUE(u.day.validateTakeOff(loaded, u.journal).empty());
+    const AllocationReversal off = u.day.takeOff(loaded, u.journal, kPetro, "місклік");
+    EXPECT_EQ(off.allocationId(), loaded);
+    EXPECT_EQ(off.reason(), "місклік");
+    u.journal.add(off);
+
+    EXPECT_EQ(u.journal.loadOf(u.first), Cargo{});
+    EXPECT_EQ(u.journal.unallocatedOf(*u.day.findReceipt(u.receipt), "raspberry").boxes, 80);
+    EXPECT_TRUE(mentions(u.day.validateTakeOff(loaded, u.journal), "Вже знято"));
+}
+
+TEST(WorkDay, ShipmentMovesBetweenTrucksButNotBackToTheWarehouse) {
+    // Taking it off returns the boxes to the warehouse; a move goes to a truck.
+    Unloading u;
+    (void)u.weigh(raspberryPallet(), ToWarehouse{});
+    const StockShipment shipment = u.journal.shipmentOf("raspberry", 10, u.first, kOksana);
+    u.journal.add(shipment);
+
+    EXPECT_TRUE(mentions(u.day.validateMove(shipment.id(), ToWarehouse{}, u.journal), "лише у вантажівку"));
+    const WorkDay::Move move = u.day.move(shipment.id(), u.second, u.journal, kPetro);
+    const auto& moved = std::get<StockShipment>(move.loaded);
+    EXPECT_EQ(moved.truckId(), u.second);
+    EXPECT_EQ(moved.cargo(), shipment.cargo());
+    EXPECT_EQ(moved.shippedBy(), kPetro);
+
+    u.journal.add(move.takenOff);
+    u.journal.add(moved);
+    EXPECT_EQ(u.journal.loadOf(u.first), Cargo{});
+    EXPECT_EQ(u.journal.loadOf(u.second).boxes, 10);
+    EXPECT_EQ(u.journal.stockOf("raspberry").boxes, 70);
+}
+
+TEST(WorkDay, UnknownRecordCannotBeMovedOrTakenOff) {
+    Unloading u;
+    const Uuid stranger = Uuid::generateV7();
+    EXPECT_TRUE(mentions(u.day.validateTakeOff(stranger, u.journal), "не знайдено"));
+    EXPECT_TRUE(mentions(u.day.validateMove(stranger, u.first, u.journal), "не знайдено"));
+}
+
+TEST(WorkDay, TruckOfAnotherDayIsNotReloadedHere) {
+    Unloading u;
+    const Truck stranger = Truck::create("BI9999XX", 200);
+    (void)u.weigh(raspberryPallet(), u.first);
+    const Uuid inFirst = u.journal.allocations().back().id();
+    EXPECT_TRUE(mentions(u.day.validateMove(inFirst, stranger.id(), u.journal), "не з цієї сесії"));
+
+    const std::size_t index = u.day.addWeighing(u.receipt, raspberryPallet(), kMidnight + 13h);
+    const Allocation elsewhere = Allocation::wholeWeighing(*u.day.findReceipt(u.receipt), index, stranger.id());
+    u.journal.add(elsewhere);
+    EXPECT_TRUE(mentions(u.day.validateTakeOff(elsewhere.id(), u.journal), "не з цієї сесії"));
+}
 
 TEST(WorkDay, PalletGoesToTheChosenTarget) {
     Unloading u;

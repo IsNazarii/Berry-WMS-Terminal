@@ -12,6 +12,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <variant>
 #include <vector>
 
 namespace wms {
@@ -142,6 +143,32 @@ public:
     [[nodiscard]] std::optional<Allocation> autoAllocation(const Uuid& receiptId, std::size_t index,
                                                            std::optional<Destination> target, const Journal& journal,
                                                            std::optional<OperatorId> by = std::nullopt) const;
+    // Reloading (рішення 12.12). A loading record is an allocation from a
+    // receipt or a shipment from the warehouse, named by its id. It can be
+    // taken off (the berries hang again or go back to the warehouse) or moved:
+    // taken off and loaded elsewhere as a new record with the same cargo, so
+    // the history keeps both. `reason` is the operator's optional note.
+    // Nothing changes here: the caller puts the records into the journal together.
+    struct Move {
+        AllocationReversal takenOff;
+        std::variant<Allocation, StockShipment> loaded;
+    };
+    // Operator-facing: the record is in force and lies in a truck of this
+    // session that still loads (or in the warehouse).
+    [[nodiscard]] std::vector<std::string> validateTakeOff(const Uuid& recordId, const Journal& journal) const;
+    // Throws std::logic_error when validateTakeOff() is not empty.
+    [[nodiscard]] AllocationReversal takeOff(const Uuid& recordId, const Journal& journal,
+                                             std::optional<OperatorId> by = std::nullopt,
+                                             std::string_view reason = {}) const;
+    // validateTakeOff() plus the new place: another one, a truck of this session
+    // that still loads or the warehouse; a shipment goes only into a truck.
+    // The truck's box limit is not checked, as with any allocation: overload is shown, not refused.
+    [[nodiscard]] std::vector<std::string> validateMove(const Uuid& recordId, const Destination& to,
+                                                        const Journal& journal) const;
+    // Throws std::logic_error when validateMove() is not empty.
+    [[nodiscard]] Move move(const Uuid& recordId, const Destination& to, const Journal& journal,
+                            std::optional<OperatorId> by = std::nullopt, std::string_view reason = {}) const;
+
     // The receipt leaves the open list; the caller puts it into the journal.
     // Throws std::logic_error when OpenReceipt::validateClose() is not empty.
     [[nodiscard]] Receipt closeReceipt(const Uuid& receiptId, Settlement settlement);
@@ -188,6 +215,8 @@ private:
                                      TimePoint at) const;
     // A truck of this session that still loads; the warehouse always takes berries.
     [[nodiscard]] bool accepts(const Destination& destination) const noexcept;
+    // Why berries can neither come off nor go onto the place; nullopt when they can.
+    [[nodiscard]] std::optional<std::string> whyNotReloading(const Destination& place) const;
 
     Uuid id_;
     std::chrono::year_month_day date_;

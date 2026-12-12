@@ -86,14 +86,15 @@ bool SqliteJournalStore::save(const Allocation& allocation) {
 
 bool SqliteJournalStore::save(const AllocationReversal& reversal) {
     sqlite::Statement insert = db_.prepare(
-        "INSERT INTO allocation_reversal (id, created_at_ns, allocation_id, sync_status, reversed_by) "
-        "VALUES (?1, ?2, ?3, ?4, ?5) "
+        "INSERT INTO allocation_reversal (id, created_at_ns, allocation_id, sync_status, reversed_by, reason) "
+        "VALUES (?1, ?2, ?3, ?4, ?5, ?6) "
         "ON CONFLICT (id) DO NOTHING RETURNING id");
     insert.bind(1, reversal.id().toString())
         .bind(2, toNanoseconds(reversal.createdAt()))
         .bind(3, reversal.allocationId().toString())
         .bind(4, toText(kSyncStatuses, reversal.syncStatus()))
-        .bind(5, reversal.reversedBy());
+        .bind(5, reversal.reversedBy())
+        .bind(6, reversal.reason());
     return inserted(insert);
 }
 
@@ -160,12 +161,12 @@ Journal SqliteJournalStore::load() const {
     }
 
     sqlite::Statement reversals = db_.prepare(
-        "SELECT id, created_at_ns, allocation_id, sync_status, reversed_by FROM allocation_reversal "
+        "SELECT id, created_at_ns, allocation_id, sync_status, reversed_by, reason FROM allocation_reversal "
         "ORDER BY created_at_ns, rowid");
     while (reversals.step()) {
         journal.add(AllocationReversal{uuidColumn(reversals, 0), fromNanoseconds(reversals.columnInt(1)),
                                        uuidColumn(reversals, 2), fromText(kSyncStatuses, reversals.columnText(3)),
-                                       optionalInt(reversals, 4)});
+                                       optionalInt(reversals, 4), reversals.columnText(5)});
     }
 
     sqlite::Statement shipments = db_.prepare(

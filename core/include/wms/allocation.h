@@ -3,6 +3,7 @@
 #include "wms/cargo.h"
 #include "wms/operator.h"
 #include "wms/receipt.h"
+#include "wms/shipment.h"
 #include "wms/transaction.h"
 #include "wms/truck.h"
 
@@ -92,18 +93,28 @@ private:
 
 // Takes an allocation back: the berries are free again, as if never allocated.
 // The allocation itself stays in the journal, so the mistake can still be seen.
-// Made when a weighing that already went into a truck turns out to be wrong.
+// Made when a weighing that already went into a truck turns out to be wrong,
+// or when berries are taken off a truck or moved to another one.
+// A StockShipment is taken back the same way: it allocates warehouse stock to
+// a truck, and its boxes return to the warehouse. Ids never clash, so one
+// record type serves both; allocationId() names either.
 class AllocationReversal final : public Transaction {
 public:
-    // reversedBy: as Allocation's allocatedBy.
+    // reversedBy: as Allocation's allocatedBy. reason: the operator's optional
+    // note ("місклік", "довантажили іншу"), kept trimmed; empty when none.
     AllocationReversal(Uuid id, TimePoint createdAt, Uuid allocationId, SyncStatus syncStatus = SyncStatus::Pending,
-                       std::optional<OperatorId> reversedBy = std::nullopt);
+                       std::optional<OperatorId> reversedBy = std::nullopt, std::string_view reason = {});
 
     [[nodiscard]] static AllocationReversal of(const Allocation& allocation,
-                                               std::optional<OperatorId> by = std::nullopt);
+                                               std::optional<OperatorId> by = std::nullopt,
+                                               std::string_view reason = {});
+    [[nodiscard]] static AllocationReversal of(const StockShipment& shipment,
+                                               std::optional<OperatorId> by = std::nullopt,
+                                               std::string_view reason = {});
 
     [[nodiscard]] const Uuid& allocationId() const noexcept { return allocationId_; }
     [[nodiscard]] std::optional<OperatorId> reversedBy() const noexcept { return reversedBy_; }
+    [[nodiscard]] const std::string& reason() const noexcept { return reason_; }
 
     [[nodiscard]] TransactionKind kind() const noexcept override { return TransactionKind::AllocationReversal; }
     [[nodiscard]] Money balanceEffect() const noexcept override { return Money{}; }
@@ -113,6 +124,7 @@ public:
 private:
     Uuid allocationId_;
     std::optional<OperatorId> reversedBy_;
+    std::string reason_;
 };
 
 // Templates live in the header: they are instantiated for each receipt type.

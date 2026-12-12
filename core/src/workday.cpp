@@ -116,6 +116,67 @@ std::vector<AllocationReversal> WorkDay::cancelWeighing(const Uuid& receiptId, s
     return journal.reversalsOf(receiptId, index, by);
 }
 
+namespace {
+
+// Where the loading record put its berries; nullopt when the journal has no such record.
+std::optional<Destination> placeOf(const Uuid& recordId, const Journal& journal) {
+    if (const Allocation* a = journal.findAllocation(recordId)) return a->destination();
+    if (const StockShipment* s = journal.findShipment(recordId)) return Destination{s->truckId()};
+    return std::nullopt;
+}
+
+} // namespace
+
+std::optional<std::string> WorkDay::whyNotReloading(const Destination& place) const {
+    const auto* truckId = std::get_if<TruckId>(&place);
+    if (truckId == nullptr) return std::nullopt;
+    const Truck* truck = findTruck(*truckId);
+    if (truck == nullptr) return "Вантажівка не з цієї сесії";
+    if (!truck->acceptsCargo()) return std::format("Вантажівка {} вже не завантажується", truck->plate());
+    return std::nullopt;
+}
+
+std::vector<std::string> WorkDay::validateTakeOff(const Uuid& recordId, const Journal& journal) const {
+    const auto place = placeOf(recordId, journal);
+    if (!place) return {"Запис вантаження не знайдено в журналі"};
+    // A probe: the journal checks the record is in force and the stock allows it.
+    std::vector<std::string> errors = journal.validateReversal(AllocationReversal{Uuid::generateV7(), Clock::now(), recordId});
+    if (!errors.empty()) return errors;
+    if (auto why = whyNotReloading(*place)) errors.push_back(std::move(*why));
+    return errors;
+}
+
+AllocationReversal WorkDay::takeOff(const Uuid& recordId, const Journal& journal, std::optional<OperatorId> by,
+                                    std::string_view reason) const {
+    if (!validateTakeOff(recordId, journal).empty()) throw std::logic_error("Loading record cannot be taken off");
+    return AllocationReversal{Uuid::generateV7(), Clock::now(), recordId, SyncStatus::Pending, by, reason};
+}
+
+std::vector<std::string> WorkDay::validateMove(const Uuid& recordId, const Destination& to,
+                                               const Journal& journal) const {
+    std::vector<std::string> errors = validateTakeOff(recordId, journal);
+    if (!errors.empty()) return errors;
+    if (journal.findShipment(recordId) != nullptr && std::holds_alternative<ToWarehouse>(to)) {
+        return {"Зі складу — лише у вантажівку; щоб повернути ящики на склад, зніміть їх"};
+    }
+    if (placeOf(recordId, journal) == to) return {"Це те саме місце"};
+    if (auto why = whyNotReloading(to)) errors.push_back(std::move(*why));
+    return errors;
+}
+
+WorkDay::Move WorkDay::move(const Uuid& recordId, const Destination& to, const Journal& journal,
+                            std::optional<OperatorId> by, std::string_view reason) const {
+    if (!validateMove(recordId, to, journal).empty()) throw std::logic_error("Loading record cannot be moved");
+    AllocationReversal takenOff{Uuid::generateV7(), Clock::now(), recordId, SyncStatus::Pending, by, reason};
+    // Same cargo and pallet number: the berries are the same, only the place changes.
+    if (const Allocation* a = journal.findAllocation(recordId)) {
+        return {std::move(takenOff), Allocation{Uuid::generateV7(), Clock::now(), a->receiptId(), to, a->cropCode(),
+                                                a->cargo(), a->weighingIndex(), SyncStatus::Pending, by}};
+    }
+    const StockShipment& s = *journal.findShipment(recordId);
+    return {std::move(takenOff), StockShipment::create(s.cropCode(), s.cargo(), std::get<TruckId>(to), by)};
+}
+
 std::optional<Destination> WorkDay::nextDestination(const Uuid& receiptId, std::string_view cropCode,
                                                     std::optional<Destination> target,
                                                     const Journal& journal) const {

@@ -29,13 +29,15 @@ struct LoadingEntry {
     std::optional<Uuid> receiptId;
     // nullopt as well when the receipt is unknown here (a record synced before its receipt).
     std::optional<SupplierId> supplierId;
-    // A whole pallet; nullopt: boxes counted out of the receipt's crop.
+    // From one pallet, whole or a part; nullopt: boxes counted out of the receipt's crop.
     std::optional<std::size_t> weighingIndex;
     // Who loaded it; nullopt for records from before operators were kept.
     std::optional<OperatorId> by;
-    // Taken back by a reversal (a cancelled pallet): still listed, so the mistake can be seen.
+    // Taken off by a reversal (a cancelled pallet, a reload): still listed, so the mistake can be seen.
     std::optional<TimePoint> reversedAt;
     std::optional<OperatorId> reversedBy;
+    // The operator's note on taking it off; empty when none was given.
+    std::string reversalReason;
 
     [[nodiscard]] bool fromWarehouse() const noexcept { return !receiptId.has_value(); }
     [[nodiscard]] bool reversed() const noexcept { return reversedAt.has_value(); }

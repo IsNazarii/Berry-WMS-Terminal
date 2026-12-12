@@ -409,6 +409,15 @@ Page {
                                         text: truckCard.modelData.status
                                         color: Theme.textMuted
                                     }
+                                    // A misclick is undone here; the load stays, it was never taken off.
+                                    Button {
+                                        visible: !truckCard.modelData.loading
+                                        text: qsTr("Повернути")
+                                        flat: true
+                                        ToolTip.visible: hovered
+                                        ToolTip.text: qsTr("Знову на завантаження: якщо натиснули помилково")
+                                        onClicked: Terminal.resumeTruck(truckCard.modelData.truckId)
+                                    }
                                 }
                             }
                         }

@@ -26,6 +26,11 @@ void Truck::carryOver() {
     status_ = TruckStatus::CarriedOver;
 }
 
+void Truck::resumeLoading() {
+    if (status_ == TruckStatus::Loading) throw std::logic_error("Truck is still loading");
+    status_ = TruckStatus::Loading;
+}
+
 int Truck::boxesLeft(const Cargo& loaded) const noexcept { return boxLimit_ - loaded.boxes; }
 
 bool Truck::isOverloaded(const Cargo& loaded) const noexcept { return loaded.boxes > boxLimit_; }

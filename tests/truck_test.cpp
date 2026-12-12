@@ -83,6 +83,20 @@ TEST(Truck, CarriedOverTruckTakesNoMoreCargoInThisSession) {
     EXPECT_THROW(truck.carryOver(), std::logic_error);
 }
 
+TEST(Truck, DecidedTruckReturnsToLoading) {
+    // A misclicked "Відправити" or "Перенести" is undone while the session is open.
+    Truck departed = truckFor(100);
+    departed.depart();
+    departed.resumeLoading();
+    EXPECT_TRUE(departed.acceptsCargo());
+
+    Truck carried = truckFor(100);
+    carried.carryOver();
+    carried.resumeLoading();
+    EXPECT_EQ(carried.status(), TruckStatus::Loading);
+    EXPECT_THROW(carried.resumeLoading(), std::logic_error);
+}
+
 TEST(Truck, RestoredWithItsStatus) {
     // A truck read back from storage keeps whether it left or was carried over.
     const Truck departed{Uuid::generateV7(), "AA1234BB", 10, {}, TruckStatus::Departed};

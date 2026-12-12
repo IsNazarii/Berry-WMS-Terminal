@@ -101,6 +101,9 @@ public:
     // ends. Throw std::invalid_argument for a truck of another session.
     void departTruck(const TruckId& id);
     void carryOverTruck(const TruckId& id);
+    // Back to loading after a misclicked decision (рішення 12.12). Only while
+    // the session is open: a closed one is fixed by an amendment.
+    void resumeTruck(const TruckId& id);
 
     // Receipts being weighed right now, several at once. They belong to the
     // session: it cannot be closed while any of them is open.

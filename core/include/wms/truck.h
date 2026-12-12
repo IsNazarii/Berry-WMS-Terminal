@@ -49,6 +49,9 @@ public:
     // Both throw std::logic_error unless the truck is still loading.
     void depart();
     void carryOver();
+    // Undoes either decision (a misclick); throws std::logic_error for a truck
+    // still loading. WorkDay allows it only while the session is open.
+    void resumeLoading();
 
     // Negative when the truck is overloaded.
     [[nodiscard]] int boxesLeft(const Cargo& loaded) const noexcept;

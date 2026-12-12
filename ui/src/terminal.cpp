@@ -807,6 +807,14 @@ void Terminal::carryOverTruck(const QString& truckId) {
     emit trucksChanged();
 }
 
+void Terminal::resumeTruck(const QString& truckId) {
+    const auto id = Uuid::parse(truckId.toStdString());
+    if (!workDay_ || !workDay_->isOpen() || !id) return;
+    workDay_->resumeTruck(*id);
+    saveSession();
+    emit trucksChanged();
+}
+
 void Terminal::closeSession() {
     if (!workDay_ || !currentOperatorId_ || !workDay_->validateClose().empty()) return;
     workDay_->close(Clock::now(), *currentOperatorId_);

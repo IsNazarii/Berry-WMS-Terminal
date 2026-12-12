@@ -247,6 +247,8 @@ public:
     Q_INVOKABLE QString repeatTruck(int previousIndex);
     Q_INVOKABLE void departTruck(const QString& truckId);
     Q_INVOKABLE void carryOverTruck(const QString& truckId);
+    // Undoes "Відправити" or "Перенести" while the session is open.
+    Q_INVOKABLE void resumeTruck(const QString& truckId);
     // Does nothing while closeBlockers is not empty.
     Q_INVOKABLE void closeSession();
 

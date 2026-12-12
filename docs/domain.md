@@ -549,11 +549,15 @@ stateDiagram-v2
     [*] --> Loading: addTruck / repeatTruck / adoptTruck
     Loading --> Departed: depart()
     Loading --> CarriedOver: carryOver()
+    Departed --> Loading: resumeLoading()\n(місклік, сесія відкрита)
+    CarriedOver --> Loading: resumeLoading()\n(місклік, сесія відкрита)
     CarriedOver --> Loading: adoptTruck() у наступній сесії\n(той самий id)
     Departed --> [*]
 ```
 
 - `depart()` / `carryOver()` дозволені лише з `Loading` (інакше `logic_error`).
+- `resumeLoading()` — навпаки, повертає на завантаження з `Departed` чи `CarriedOver` (рішення 12.12: помилково
+  натиснули «Відправити»/«Перенести»); з `Loading` — `logic_error`. Завантаження при цьому не змінюється: його ніхто не знімав.
 - `acceptsCargo()` — лише у стані `Loading`.
 - **Завантаження не зберігається** у вантажівці — його дає `Journal::loadOf(id)`. Методи вантажівки
   приймають завантаження параметром:
@@ -671,6 +675,7 @@ Append-only сховище фактів. Для кожного типу — ок
 | `repeatTruck(earlier)` | «повторити вантажівку з учора»: той самий номер, ліміт, деталі — **новий id**, порожня |
 | `adoptTruck(carriedOver)` | прийняти перенесену вантажівку: **той самий id**, тож завантаження зберігається |
 | `departTruck(id)` / `carryOverTruck(id)` | рішення щодо вантажівки |
+| `resumeTruck(id)` | скасувати рішення (місклік): вантажівка знову `Loading` і знову чекає рішення перед закриттям. Лише в відкритій сесії (`logic_error`); закриту — поправкою, пізніше |
 
 **Відкриті чеки:**
 

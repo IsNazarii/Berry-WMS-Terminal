@@ -76,6 +76,11 @@ void WorkDay::carryOverTruck(const TruckId& id) {
     truck(id).carryOver();
 }
 
+void WorkDay::resumeTruck(const TruckId& id) {
+    requireOpen();
+    truck(id).resumeLoading();
+}
+
 const OpenReceipt* WorkDay::findReceipt(const Uuid& id) const noexcept {
     const auto found = std::ranges::find(openReceipts_, id, &OpenReceipt::id);
     return found != openReceipts_.end() ? &*found : nullptr;

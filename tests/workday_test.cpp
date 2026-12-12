@@ -102,6 +102,20 @@ TEST(WorkDay, CarriedOverTruckKeepsItsDetails) {
     EXPECT_EQ(next.findTruck(id)->details(), kDaf);
 }
 
+TEST(WorkDay, DepartedTruckReturnsToLoadingWhileTheSessionIsOpen) {
+    WorkDay day = openAtNoon();
+    const TruckId id = day.addTruck("BI1234AA", kBigTruck).id();
+    day.departTruck(id);
+    day.resumeTruck(id);
+    EXPECT_TRUE(day.findTruck(id)->acceptsCargo());
+    EXPECT_FALSE(day.validateClose().empty()); // it awaits a decision again
+
+    day.departTruck(id);
+    day.close(kMidnight + 20h, kOksana);
+    // After closing only by an amendment (later): the truck has left with the session.
+    EXPECT_THROW(day.resumeTruck(id), std::logic_error);
+}
+
 TEST(WorkDay, ClosedSessionRejectsChanges) {
     WorkDay day = openAtNoon();
     day.close(kMidnight + 20h, kOksana);
@@ -116,6 +130,7 @@ TEST(WorkDay, RejectsUnknownTruck) {
     EXPECT_EQ(day.findTruck(stranger.id()), nullptr);
     EXPECT_THROW(day.departTruck(stranger.id()), std::invalid_argument);
     EXPECT_THROW(day.carryOverTruck(stranger.id()), std::invalid_argument);
+    EXPECT_THROW(day.resumeTruck(stranger.id()), std::invalid_argument);
 }
 
 TEST(WorkDay, RemembersWhoOpenedAndWhoClosed) {

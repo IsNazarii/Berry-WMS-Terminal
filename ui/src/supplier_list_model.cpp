@@ -1,5 +1,7 @@
 #include "supplier_list_model.h"
 
+#include "display_format.h"
+
 namespace wms::ui {
 
 SupplierListModel::SupplierListModel(const std::vector<Supplier>& suppliers, const Journal& journal,
@@ -20,7 +22,8 @@ QVariant SupplierListModel::data(const QModelIndex& index, int role) const {
     case IdRole: return QVariant::fromValue<qint64>(supplier.id());
     case NameRole: return QString::fromStdString(supplier.fullName());
     case PhoneRole: return QString::fromStdString(supplier.phone());
-    case BalanceRole: return QString::fromStdString(formatMoney(journal_.balanceOf(supplier.id())));
+    // The screen format, as on "Каса": "3 885,00 грн", not the core's "3885.00 грн".
+    case BalanceRole: return QString("%1 грн").arg(hryvniasText(journal_.balanceOf(supplier.id())));
     default: return {};
     }
 }

@@ -127,6 +127,16 @@ public:
     // yet, so it is simply corrected, as a paper receipt is written out again.
     // Throws std::logic_error when validateChangeSupplier() is not empty or the session is closed.
     void changeSupplier(const Uuid& receiptId, SupplierId supplierId);
+    // Operator-facing: a receipt can be thrown away only with no pallet in it
+    // that counts (none weighed, or every one cancelled). Such a receipt can
+    // never be closed, and would keep the session from closing.
+    // Throws std::invalid_argument for a receipt not open here.
+    [[nodiscard]] std::vector<std::string> validateDiscardReceipt(const Uuid& receiptId) const;
+    // The receipt leaves the open list for good, as a paper one is torn up.
+    // Cancelled pallets that were in a truck keep their records in the journal
+    // (allocation and its reversal); the history then no longer knows their supplier.
+    // Throws std::logic_error when validateDiscardReceipt() is not empty or the session is closed.
+    void discardReceipt(const Uuid& receiptId);
     // A weighing at the day price takes the price in effect at `at`; a manual
     // price is kept. Without a day price the line stays unpriced: fine for
     // wholesale, a retail receipt will not close. Returns the line index.

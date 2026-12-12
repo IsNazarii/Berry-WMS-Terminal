@@ -112,6 +112,19 @@ void WorkDay::changeSupplier(const Uuid& receiptId, SupplierId supplierId) {
     receipt(receiptId)->changeSupplier(supplierId);
 }
 
+std::vector<std::string> WorkDay::validateDiscardReceipt(const Uuid& receiptId) const {
+    const auto& lines = receipt(receiptId).weighings();
+    if (std::ranges::any_of(lines, [](const Weighing& w) { return !w.cancelled; }))
+        return {"У чеку є палети: анулюйте їх або змініть постачальника чека"};
+    return {};
+}
+
+void WorkDay::discardReceipt(const Uuid& receiptId) {
+    requireOpen();
+    if (!validateDiscardReceipt(receiptId).empty()) throw std::logic_error("Receipt still has pallets");
+    openReceipts_.erase(receipt(receiptId));
+}
+
 std::size_t WorkDay::addWeighing(const Uuid& receiptId, Weighing weighing, TimePoint at) {
     const auto target = receipt(receiptId);
     if (weighing.priceSource == PriceSource::DayPrice) {

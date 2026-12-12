@@ -930,3 +930,33 @@ TEST(WorkDay, SupplierChangeKeepsOneOpenReceiptPerSupplier) {
     EXPECT_EQ(u.day.findReceipt(other)->supplierId(), 7);
     EXPECT_THROW(u.day.changeSupplier(Uuid::generateV7(), 9), std::invalid_argument);
 }
+
+// A receipt nobody needs (opened by mistake, or every pallet cancelled) is
+// thrown away, as a paper one is torn up; otherwise it would block closing the session.
+
+TEST(WorkDay, EmptyReceiptIsDiscarded) {
+    Unloading u;
+    EXPECT_TRUE(u.day.validateDiscardReceipt(u.receipt).empty());
+    u.day.discardReceipt(u.receipt);
+    EXPECT_EQ(u.day.findReceipt(u.receipt), nullptr);
+    u.day.departTruck(u.first);
+    u.day.departTruck(u.second);
+    EXPECT_TRUE(u.day.validateClose().empty());
+}
+
+TEST(WorkDay, ReceiptWithOnlyCancelledPalletsIsDiscarded) {
+    Unloading u;
+    (void)u.weigh(raspberryPallet(), u.first);
+    for (const AllocationReversal& r : u.day.cancelWeighing(u.receipt, 0, u.journal)) u.journal.add(r);
+    EXPECT_TRUE(u.day.validateDiscardReceipt(u.receipt).empty());
+    u.day.discardReceipt(u.receipt);
+    EXPECT_TRUE(u.day.openReceipts().empty());
+}
+
+TEST(WorkDay, ReceiptWithAPalletIsNotDiscarded) {
+    Unloading u;
+    (void)u.weigh(raspberryPallet(), std::nullopt);
+    EXPECT_TRUE(mentions(u.day.validateDiscardReceipt(u.receipt), "анулюйте"));
+    EXPECT_THROW(u.day.discardReceipt(u.receipt), std::logic_error);
+    EXPECT_THROW(u.day.discardReceipt(Uuid::generateV7()), std::invalid_argument);
+}

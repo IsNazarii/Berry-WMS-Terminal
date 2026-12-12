@@ -100,7 +100,7 @@ class Terminal : public QObject {
     // weights in kg and money in hryvnias as bare numbers ("142,6", "8 823,00") for a table; placedIn is
     // a plate or "склад", hanging = a pallet left for the allocation screen.
     Q_PROPERTY(QVariantList activeLines READ activeLines NOTIFY receiptsChanged)
-    // {openedAt, boxes, net, amount} of the active receipt without cancelled lines; empty when none.
+    // {openedAt, boxes, net, amount, discardable} of the active receipt without cancelled lines; empty when none.
     Q_PROPERTY(QVariantMap activeSummary READ activeSummary NOTIFY receiptsChanged)
     // The box tare a new receiving form starts with, in kilograms as typed ("1,2");
     // set per terminal from the app bar menu, since crates differ between points.
@@ -267,6 +267,9 @@ public:
     // The active receipt was opened for the wrong supplier: it gets this one,
     // pallets and all. Returns an operator-facing error, empty on success.
     Q_INVOKABLE QString changeReceiptSupplier(qint64 supplierId);
+    // Throws away the active receipt when nothing in it counts (activeSummary.discardable).
+    // Returns an operator-facing error, empty on success.
+    Q_INVOKABLE QString discardReceipt();
     // A new supplier typed at the scale: why it cannot be added (shown while
     // typing), and adding it. addSupplier returns the new id, 0 when refused.
     [[nodiscard]] Q_INVOKABLE QStringList newSupplierErrors(const QString& fullName, const QString& phone) const;

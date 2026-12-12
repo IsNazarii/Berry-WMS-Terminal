@@ -545,6 +545,15 @@ Page {
                         subtitle: qsTr("Відкрито %1 · борг до чека %2").arg(Terminal.activeSummary.openedAt)
                                                                        .arg(Terminal.supplierBalance)
                     }
+                    // Nothing in it counts: torn up like a paper one, or it would keep the session open.
+                    Button {
+                        visible: Terminal.activeSummary.discardable ?? false
+                        text: qsTr("Скасувати чек")
+                        flat: true
+                        ToolTip.visible: hovered
+                        ToolTip.text: qsTr("У чеку немає жодної палети, що рахується")
+                        onClicked: receiptError.text = Terminal.discardReceipt()
+                    }
                     // Opened for the wrong supplier: the same receipt, pallets and all, gets the right one.
                     Button {
                         text: qsTr("Змінити")

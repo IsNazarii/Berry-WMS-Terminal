@@ -502,6 +502,8 @@ QVariantMap Terminal::activeSummary() const {
         {"boxes", total.boxes},
         {"net", kilogramsText(total.weight)},
         {"amount", hryvniasText(amountOf(*receipt))},
+        // Nothing in it counts: the receipt can only be thrown away.
+        {"discardable", workDay_->validateDiscardReceipt(receipt->id()).empty()},
     };
 }
 
@@ -932,6 +934,18 @@ QString Terminal::changeReceiptSupplier(qint64 supplierId) {
     saveSession();
     // Same receipt, another name and debt; trucks' histories name the new supplier too.
     setActiveReceipt(activeReceiptId_);
+    emit historyChanged();
+    return {};
+}
+
+QString Terminal::discardReceipt() {
+    if (!workDay_ || !activeReceiptId_) return tr("Чек не обрано");
+    if (const auto errors = workDay_->validateDiscardReceipt(*activeReceiptId_); !errors.empty()) return joined(errors);
+    workDay_->discardReceipt(*activeReceiptId_);
+    saveSession();
+    // As after closing: the next open receipt, if any, becomes active.
+    const auto& left = workDay_->openReceipts();
+    setActiveReceipt(left.empty() ? std::nullopt : std::optional{left.front().id()});
     emit historyChanged();
     return {};
 }

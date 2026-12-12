@@ -93,6 +93,25 @@ const OpenReceipt& WorkDay::openReceipt(SupplierId supplierId) {
     return openReceipts_.emplace_back(OpenReceipt::open(supplierId, id_));
 }
 
+std::vector<std::string> WorkDay::validateChangeSupplier(
+    const Uuid& receiptId, SupplierId supplierId, const std::function<std::string(SupplierId)>& supplierName) const {
+    const OpenReceipt& target = receipt(receiptId);
+    if (target.supplierId() == supplierId) return {"Це той самий постачальник"};
+    const bool hasOwn = std::ranges::any_of(openReceipts_, [&](const OpenReceipt& r) { return r.supplierId() == supplierId; });
+    if (!hasOwn) return {};
+    const std::string name = supplierName ? supplierName(supplierId) : std::string{};
+    // The name stays in the nominative: names are not declined automatically.
+    return {name.empty() ? std::format("Постачальник #{} вже має відкритий чек: зважуйте в нього", supplierId)
+                         : std::format("{} вже має відкритий чек: зважуйте в нього", name)};
+}
+
+void WorkDay::changeSupplier(const Uuid& receiptId, SupplierId supplierId) {
+    requireOpen();
+    if (!validateChangeSupplier(receiptId, supplierId).empty())
+        throw std::logic_error("Receipt cannot change its supplier");
+    receipt(receiptId)->changeSupplier(supplierId);
+}
+
 std::size_t WorkDay::addWeighing(const Uuid& receiptId, Weighing weighing, TimePoint at) {
     const auto target = receipt(receiptId);
     if (weighing.priceSource == PriceSource::DayPrice) {

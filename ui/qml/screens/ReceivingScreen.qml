@@ -19,7 +19,10 @@ Page {
     readonly property ScaleMonitor scales: Terminal.scales
     readonly property bool hasReceipt: Terminal.activeReceiptId !== ""
 
-    function newReceipt() { supplierPicker.open() }
+    function newReceipt() {
+        supplierPicker.changing = false
+        supplierPicker.open()
+    }
 
     Shortcut {
         sequence: "F2"
@@ -533,10 +536,26 @@ Page {
                 visible: screen.hasReceipt
                 spacing: Theme.spacingM
 
-                PanelHeader {
-                    title: Terminal.supplierName
-                    subtitle: qsTr("Відкрито %1 · борг до чека %2").arg(Terminal.activeSummary.openedAt)
-                                                                   .arg(Terminal.supplierBalance)
+                RowLayout {
+                    spacing: Theme.spacingS
+                    Layout.fillWidth: true
+
+                    PanelHeader {
+                        title: Terminal.supplierName
+                        subtitle: qsTr("Відкрито %1 · борг до чека %2").arg(Terminal.activeSummary.openedAt)
+                                                                       .arg(Terminal.supplierBalance)
+                    }
+                    // Opened for the wrong supplier: the same receipt, pallets and all, gets the right one.
+                    Button {
+                        text: qsTr("Змінити")
+                        flat: true
+                        ToolTip.visible: hovered
+                        ToolTip.text: qsTr("Чек відкрито не на того постачальника: палети лишаються в чеку")
+                        onClicked: {
+                            supplierPicker.changing = true
+                            supplierPicker.open()
+                        }
+                    }
                 }
 
                 ListView {
@@ -745,9 +764,16 @@ Page {
     SupplierPicker {
         id: supplierPicker
         anchors.centerIn: parent
+        // The same picker opens a receipt or gives the active one another supplier.
+        property bool changing: false
+        title: changing ? qsTr("Чек — іншому постачальнику") : qsTr("Постачальник")
         onPicked: supplierId => {
-            weighingError.text = Terminal.startReceipt(supplierId)
-            receiptError.text = ""
+            if (changing) {
+                receiptError.text = Terminal.changeReceiptSupplier(supplierId)
+            } else {
+                weighingError.text = Terminal.startReceipt(supplierId)
+                receiptError.text = ""
+            }
             boxes.forceActiveFocus()
         }
     }

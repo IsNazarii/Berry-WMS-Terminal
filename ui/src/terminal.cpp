@@ -921,6 +921,21 @@ QString Terminal::startReceipt(qint64 supplierId) {
     return {};
 }
 
+QString Terminal::changeReceiptSupplier(qint64 supplierId) {
+    if (!workDay_ || !activeReceiptId_) return tr("Спершу відкрийте чек постачальника");
+    if (std::ranges::find(suppliers_, supplierId, &Supplier::id) == suppliers_.end())
+        return tr("Постачальника #%1 немає").arg(supplierId);
+    const auto name = [this](SupplierId id) { return supplierNameOf(id).toStdString(); };
+    if (const auto errors = workDay_->validateChangeSupplier(*activeReceiptId_, supplierId, name); !errors.empty())
+        return joined(errors);
+    workDay_->changeSupplier(*activeReceiptId_, supplierId);
+    saveSession();
+    // Same receipt, another name and debt; trucks' histories name the new supplier too.
+    setActiveReceipt(activeReceiptId_);
+    emit historyChanged();
+    return {};
+}
+
 QStringList Terminal::newSupplierErrors(const QString& fullName, const QString& phone) const {
     QStringList list;
     for (const std::string& error :

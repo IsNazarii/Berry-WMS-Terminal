@@ -45,6 +45,10 @@ public:
     std::size_t add(Weighing weighing);
     // Throws std::out_of_range for an index outside the receipt.
     void cancel(std::size_t index);
+    // Opened for the wrong supplier: the receipt keeps its id, time and lines,
+    // so allocations of its pallets still point at it. WorkDay checks the rules.
+    // Throws std::invalid_argument for no supplier.
+    void changeSupplier(SupplierId supplierId);
     // A retail receipt is paid at one price per crop: every counted line of the
     // crop gets it. Cancelled lines keep theirs, as a trace of the mistake.
     void setPrice(std::string_view cropCode, Money pricePerKg, PriceSource source) noexcept;

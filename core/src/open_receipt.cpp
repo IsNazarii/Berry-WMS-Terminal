@@ -49,6 +49,11 @@ std::size_t OpenReceipt::add(Weighing weighing) {
 
 void OpenReceipt::cancel(std::size_t index) { weighings_.at(index).cancelled = true; }
 
+void OpenReceipt::changeSupplier(SupplierId supplierId) {
+    if (supplierId <= 0) throw std::invalid_argument("Open receipt needs a supplier");
+    supplierId_ = supplierId;
+}
+
 void OpenReceipt::setPrice(std::string_view cropCode, Money pricePerKg, PriceSource source) noexcept {
     for (auto& w : weighings_) {
         if (w.cancelled || w.cropCode != cropCode) continue;

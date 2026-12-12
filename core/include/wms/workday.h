@@ -117,6 +117,16 @@ public:
     // The reference is valid until the next change of open receipts.
     // Throws std::logic_error once the session is closed.
     const OpenReceipt& openReceipt(SupplierId supplierId);
+    // Operator-facing: another supplier, and one without an open receipt of
+    // their own (a supplier never has two). `supplierName` as in validateClose().
+    // Throws std::invalid_argument for a receipt not open here.
+    [[nodiscard]] std::vector<std::string> validateChangeSupplier(
+        const Uuid& receiptId, SupplierId supplierId,
+        const std::function<std::string(SupplierId)>& supplierName = {}) const;
+    // The receipt was opened for the wrong supplier. Nothing is in the journal
+    // yet, so it is simply corrected, as a paper receipt is written out again.
+    // Throws std::logic_error when validateChangeSupplier() is not empty or the session is closed.
+    void changeSupplier(const Uuid& receiptId, SupplierId supplierId);
     // A weighing at the day price takes the price in effect at `at`; a manual
     // price is kept. Without a day price the line stays unpriced: fine for
     // wholesale, a retail receipt will not close. Returns the line index.

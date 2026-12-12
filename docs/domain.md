@@ -131,6 +131,7 @@ classDiagram
         -vector~Weighing~ weighings_
         +add(Weighing) size_t
         +cancel(i)
+        +changeSupplier(id)
         +setPrice(crop, price, source)
         +validateClose(Settlement)
         +close(Settlement) Receipt
@@ -402,6 +403,8 @@ cargo()  = {boxCount, net()}
   перезапуску (`SqliteSessionStore` читає відкриті чеки разом із сесією).
 - `add(weighing)` → індекс рядка; кидає `invalid_argument`, якщо `weighing.validate()` не порожній.
 - `cancel(i)` — позначає рядок анульованим.
+- `changeSupplier(id)` — чек відкрито не на того постачальника: id, час і рядки лишаються (розподіли палет посилаються
+  на чек, не на постачальника); правила — у `WorkDay::validateChangeSupplier`.
 - `total()`, `cargoOf(crop)` — без анульованих рядків.
 - `crops()` — культури врахованих рядків у порядку першого зважування (рядки діалогу «Оплатити»).
 - `setPrice(crop, price, source)` — одна ціна на всі враховані рядки культури; анульовані зберігають
@@ -685,6 +688,7 @@ Append-only сховище фактів. Для кожного типу — ок
 |---|---|
 | `findReceipt(id)`, `mentionsCrop(crop)` | відкритий чек за id; чи згадують культуру відкриті чеки |
 | `openReceipt(supplier)` | повертає відкритий чек постачальника або створює новий — у постачальника не більше одного |
+| `validateChangeSupplier(id, supplier, supplierName)` / `changeSupplier(id, supplier)` | виправити постачальника відкритого чека (1a): інший постачальник і без власного відкритого чека; у журналі ще нічого — чек просто виправляється, як на папері його переписують |
 | `addWeighing(id, w, at)` | якщо ціна `DayPrice` — підставляє `prices.priceAt(crop, at)`; ручну не чіпає; без денної ціни рядок лишається без ціни (для опту норм, роздрібний не закриється) |
 | `validateCancel(id, i, journal)` | `journal.validateCancel` + вантажівка, куди пішла палета, ще завантажується (поїхала — ягоду не повернеш) |
 | `cancelWeighing(id, i, journal, by)` | анулює рядок і повертає `vector<AllocationReversal>` — сторно кожного розподілу палети (усіх частин); викликач кладе їх у журнал разом зі збереженням сесії (`[[nodiscard]]`, щоб не загубити). `validateCancel` не пускає, якщо хоч одна частина у вантажівці, що вже не завантажується |

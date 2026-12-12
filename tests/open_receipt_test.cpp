@@ -37,6 +37,18 @@ TEST(OpenReceipt, OpensEmptyWithItsFinalId) {
 
 TEST(OpenReceipt, RequiresSupplier) { EXPECT_THROW((void)OpenReceipt::open(0), std::invalid_argument); }
 
+TEST(OpenReceipt, ChangesItsSupplierButStaysTheSameReceipt) {
+    // Opened for the wrong supplier: its id, time and pallets stay, so their allocations still point at it.
+    OpenReceipt r = OpenReceipt::open(42);
+    r.add(pallet("raspberry", 80, kilograms(160)));
+    const Uuid id = r.id();
+    r.changeSupplier(7);
+    EXPECT_EQ(r.supplierId(), 7);
+    EXPECT_EQ(r.id(), id);
+    EXPECT_EQ(r.weighings().size(), 1U);
+    EXPECT_THROW(r.changeSupplier(0), std::invalid_argument);
+}
+
 TEST(OpenReceipt, RestoredFromStorageAsItWas) {
     const Uuid id = Uuid::generateV7();
     const TimePoint openedAt = Clock::now();

@@ -264,6 +264,9 @@ public:
     // Receiving. The supplier's open receipt, or a new one, becomes active;
     // returns an operator-facing error, empty on success.
     Q_INVOKABLE QString startReceipt(qint64 supplierId);
+    // The active receipt was opened for the wrong supplier: it gets this one,
+    // pallets and all. Returns an operator-facing error, empty on success.
+    Q_INVOKABLE QString changeReceiptSupplier(qint64 supplierId);
     // A new supplier typed at the scale: why it cannot be added (shown while
     // typing), and adding it. addSupplier returns the new id, 0 when refused.
     [[nodiscard]] Q_INVOKABLE QStringList newSupplierErrors(const QString& fullName, const QString& phone) const;

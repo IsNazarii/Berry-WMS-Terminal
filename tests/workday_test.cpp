@@ -906,3 +906,27 @@ TEST(WorkDay, ShipmentSplitsBetweenTrucksOrReturnsPartToTheWarehouse) {
     EXPECT_EQ(u.journal.loadOf(u.first).boxes, 15);
     EXPECT_EQ(u.journal.stockOf("raspberry"), (Cargo{.boxes = 65, .weight = grams(130'000)}));
 }
+
+// A receipt opened for the wrong supplier gets the right one while it is open:
+// on paper the receipt is written out again, here nothing is in the journal yet.
+
+TEST(WorkDay, OpenReceiptGetsTheRightSupplier) {
+    Unloading u;
+    (void)u.weigh(raspberryPallet(), u.first);
+    EXPECT_TRUE(u.day.validateChangeSupplier(u.receipt, 7).empty());
+    u.day.changeSupplier(u.receipt, 7);
+    EXPECT_EQ(u.day.findReceipt(u.receipt)->supplierId(), 7);
+    // The old supplier has no open receipt now: choosing that supplier opens a new one.
+    EXPECT_NE(u.day.openReceipt(42).id(), u.receipt);
+}
+
+TEST(WorkDay, SupplierChangeKeepsOneOpenReceiptPerSupplier) {
+    Unloading u;
+    const Uuid other = u.day.openReceipt(7).id();
+    EXPECT_TRUE(mentions(u.day.validateChangeSupplier(u.receipt, 42), "той самий"));
+    EXPECT_TRUE(mentions(u.day.validateChangeSupplier(u.receipt, 7), "#7"));
+    EXPECT_TRUE(mentions(u.day.validateChangeSupplier(u.receipt, 7, [](SupplierId) { return "Мельник"; }), "Мельник"));
+    EXPECT_THROW(u.day.changeSupplier(u.receipt, 7), std::logic_error);
+    EXPECT_EQ(u.day.findReceipt(other)->supplierId(), 7);
+    EXPECT_THROW(u.day.changeSupplier(Uuid::generateV7(), 9), std::invalid_argument);
+}
